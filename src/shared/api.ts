@@ -1,17 +1,21 @@
 import type { BenchConfig, BenchReport, FileCheck } from './bench'
+import type { SafeZones } from './formats'
 import type { ExportFormatId, ExportJob, ExportRequest, ExportResult } from './export'
 import type { TrackAnalysis, TrackAnalysisState } from './analysis'
 import type { AudioProbe, HelperStatus } from './helper'
 import type { KeyName, KeyStatus, KeyTestResult } from './keys'
 import type { BackupStatus } from './backup'
 import type { LiveSet } from './live-set'
+import type { CoverArt, MediaItem } from './media'
 import type { MixSetup } from './mix-setup'
 import type { ArtistProfile } from './profile'
-import type { Release, ReleaseWithPlan, StartRelease } from './release'
+import type { Release, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
 import type { Cadence } from './release-plan'
+import type { StepAction } from './release-plan-actions'
 import type { SplitJob, Stem } from './stems'
 import type { SubjectImage, SubjectImageRequest, SubjectJob } from './subject-images'
 import type { Track } from './track'
+import type { HistoryState, Preset, PresetLevel, Snapshot, VisionKey } from './vision-history'
 
 /** What the preload script exposes to the UI as `window.elynt`. */
 export interface ElyntApi {
@@ -73,6 +77,12 @@ export interface ElyntApi {
     start(input: StartRelease): Promise<ReleaseWithPlan>
     /** Sets the posting cadence and rebuilds the posting days from today on. */
     setCadence(releaseId: number, cadence: Cadence): Promise<ReleaseWithPlan>
+    /** The release brought up to today: passed steps marked missed, with anything a missed hard deadline lost. */
+    openToday(releaseId: number): Promise<ReleaseToday | null>
+    /** Done, skip, move or reopen one step. Warnings for hard deadlines are the window's job (stepActionWarning). */
+    actOnStep(releaseId: number, stepId: string, action: StepAction): Promise<ReleaseToday>
+    /** Moves release day; every step shifts and done steps stay done. */
+    moveReleaseDay(releaseId: number, newDay: string): Promise<ReleaseToday>
   }
   /** Video export. The window renders frames; the main process owns FFmpeg and the file. */
   exports: {
@@ -85,6 +95,10 @@ export interface ElyntApi {
     cancel(jobId: string): Promise<void>
     /** Shows a finished video in Explorer. */
     reveal(path: string): Promise<void>
+  }
+  visualizer: {
+    /** The safe zones per format (V16): the owner's safe-zones.json beside the database, else the shipped margins. Read fresh each call. */
+    safeZones(): Promise<SafeZones>
   }
   /** The export benchmark: only active when the app was started with --bench-export. */
   bench: {
@@ -138,12 +152,48 @@ export interface ElyntApi {
     /** Calls back as a generation starts, reports progress, finishes ('done') or fails. */
     onJob(listener: (job: SubjectJob | { trackId: number; state: 'done' }) => void): () => void
   }
+  /**
+   * Visualizer undo and redo over a vision's whole state, without limit, kept across restarts;
+   * named snapshots of it. Restoring a snapshot is an edit, so it can be undone too.
+   */
+  visionHistory: {
+    current(key: VisionKey): Promise<HistoryState>
+    record(key: VisionKey, vision: unknown): Promise<HistoryState>
+    undo(key: VisionKey): Promise<HistoryState>
+    redo(key: VisionKey): Promise<HistoryState>
+    saveSnapshot(key: VisionKey, name: string): Promise<Snapshot>
+    listSnapshots(key: VisionKey): Promise<Snapshot[]>
+    restoreSnapshot(id: number): Promise<HistoryState>
+    deleteSnapshot(id: number): Promise<void>
+  }
+  /** The owner's presets: a layer, a scene or a whole vision, for any track. */
+  presets: {
+    save(level: PresetLevel, name: string, data: unknown): Promise<Preset>
+    list(level?: PresetLevel): Promise<Preset[]>
+    delete(id: number): Promise<void>
+  }
   helper: {
     status(): Promise<HelperStatus>
     /** Calls back on every status change. Returns a function that stops listening. */
     onStatus(listener: (status: HelperStatus) => void): () => void
     /** Asks the helper to read a track's mixdown header: duration, sample rate, channels. */
     probeTrack(trackId: number): Promise<AudioProbe>
+  }
+  /**
+   * The media shelf (V18): the owner's images, clips and logo, by path, for any track, and each
+   * track's cover art. Layers load them from the addresses in src/shared/media.ts.
+   */
+  media: {
+    list(): Promise<MediaItem[]>
+    /** Opens a picker for images and clips and puts them on the shelf. Resolves to the picked items, empty if cancelled. */
+    addPicked(): Promise<MediaItem[]>
+    remove(id: number): Promise<MediaItem[]>
+    /** Makes a shelf image the logo (null for none). Resolves to the whole shelf. */
+    setLogo(id: number | null): Promise<MediaItem[]>
+    coverArt(trackId: number): Promise<CoverArt | null>
+    /** Opens a picker for the track's cover art. Resolves to it, or to the old one if cancelled. */
+    attachPickedCoverArt(trackId: number): Promise<CoverArt | null>
+    removeCoverArt(trackId: number): Promise<void>
   }
 }
 
@@ -172,6 +222,9 @@ export const channels = {
   getRelease: 'releases:get',
   startRelease: 'releases:start',
   setReleaseCadence: 'releases:set-cadence',
+  openReleaseToday: 'releases:open-today',
+  actOnPlanStep: 'releases:act-on-step',
+  moveReleaseDay: 'releases:move-release-day',
   getMixSetup: 'mix-setup:get',
   saveMixSetup: 'mix-setup:save',
   pickReferenceTracks: 'mix-setup:pick-reference-tracks',
@@ -190,9 +243,28 @@ export const channels = {
   finishExport: 'exports:finish',
   cancelExport: 'exports:cancel',
   revealExport: 'exports:reveal',
+  safeZones: 'visualizer:safe-zones',
   benchConfig: 'bench:config',
   benchCheckFile: 'bench:check-file',
   benchReport: 'bench:report',
+  listMedia: 'media:list',
+  addPickedMedia: 'media:add-picked',
+  removeMedia: 'media:remove',
+  setLogo: 'media:set-logo',
+  getCoverArt: 'media:cover-art',
+  attachPickedCoverArt: 'media:attach-picked-cover-art',
+  removeCoverArt: 'media:remove-cover-art',
+  currentVisionHistory: 'vision-history:current',
+  recordVisionHistory: 'vision-history:record',
+  undoVision: 'vision-history:undo',
+  redoVision: 'vision-history:redo',
+  saveVisionSnapshot: 'vision-history:save-snapshot',
+  listVisionSnapshots: 'vision-history:list-snapshots',
+  restoreVisionSnapshot: 'vision-history:restore-snapshot',
+  deleteVisionSnapshot: 'vision-history:delete-snapshot',
+  savePreset: 'presets:save',
+  listPresets: 'presets:list',
+  deletePreset: 'presets:delete',
   listSubjectImages: 'subject-images:list',
   generateSubjectImages: 'subject-images:generate',
   regenerateSubjectImage: 'subject-images:regenerate',

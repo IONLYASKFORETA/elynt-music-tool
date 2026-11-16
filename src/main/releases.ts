@@ -1,7 +1,7 @@
 import type { Playbook } from '../shared/playbook'
 import { PLAYBOOKS } from '../shared/playbooks'
 import { GOALS, type GoalId } from '../shared/profile'
-import type { Release, ReleaseOverrides, ReleaseWithPlan, StartRelease } from '../shared/release'
+import type { Release, ReleaseOverrides, ReleaseToday, ReleaseWithPlan, StartRelease } from '../shared/release'
 import {
   buildPlan,
   checkReleaseDay,
@@ -17,6 +17,7 @@ import {
   type PlanStepStatus,
   type ReleasePlan
 } from '../shared/release-plan'
+import { applyStepAction, markMissed, moveReleaseDay, type StepAction } from '../shared/release-plan-actions'
 import { isSubgenreId } from '../shared/subgenres'
 import type { SuiteDatabase } from './db/database'
 import type { ProfileStore } from './profile'
@@ -31,6 +32,15 @@ export interface ReleaseStore {
   list(): Release[]
   /** Sets the release's posting cadence and rebuilds its posting days from today on. */
   setCadence(releaseId: number, cadence: Cadence): ReleaseWithPlan
+  /**
+   * Brings a release up to today (open steps that passed become missed, a missed hard deadline
+   * drops what depends on it), saves that, and returns it. Null if unknown.
+   */
+  openToday(releaseId: number): ReleaseToday | null
+  /** Ticks off, skips, moves or reopens one step, then brings the plan up to today. */
+  actOnStep(releaseId: number, stepId: string, action: StepAction): ReleaseToday
+  /** Moves release day: every step shifts, done steps stay done. Then brings the plan up to today. */
+  moveReleaseDay(releaseId: number, newDay: string): ReleaseToday
 }
 
 export interface ReleaseStoreDeps {
@@ -39,6 +49,8 @@ export interface ReleaseStoreDeps {
   /** Every playbook version the app ships; the newest builds new plans. */
   playbooks?: readonly Playbook[]
   now?: () => Date
+  /** The owner's calendar day, YYYY-MM-DD. Defaults to the local day of now(). */
+  today?: () => string
 }
 
 interface ReleaseRow {
@@ -72,7 +84,7 @@ const SELECT_RELEASE = `
 
 export function createReleaseStore(
   db: SuiteDatabase,
-  { tracks, profile, playbooks = PLAYBOOKS, now = () => new Date() }: ReleaseStoreDeps
+  { tracks, profile, playbooks = PLAYBOOKS, now = () => new Date(), today = () => localDay(now()) }: ReleaseStoreDeps
 ): ReleaseStore {
   if (playbooks.length === 0) throw new Error('The Release Assistant needs at least one playbook')
   const newest = playbooks.reduce((a, b) => (b.version > a.version ? b : a))
@@ -84,7 +96,6 @@ export function createReleaseStore(
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
   const updateCadence = db.prepare('UPDATE releases SET cadence = ? WHERE id = ?')
-  const deleteStep = db.prepare('DELETE FROM plan_steps WHERE release_id = ? AND step_id = ?')
   const updatePosition = db.prepare('UPDATE plan_steps SET position = ? WHERE release_id = ? AND step_id = ?')
   const insertStep = db.prepare(`
     INSERT INTO plan_steps (release_id, position, step_id, offset_days, due_date, hard_deadline, status, moved_from)
@@ -93,6 +104,12 @@ export function createReleaseStore(
   const readRelease = db.prepare(`${SELECT_RELEASE} WHERE r.id = ?`)
   const readAll = db.prepare(`${SELECT_RELEASE} ORDER BY r.started_at DESC, r.id DESC`)
   const readSteps = db.prepare('SELECT * FROM plan_steps WHERE release_id = ? ORDER BY position')
+  const updateReleaseDay = db.prepare('UPDATE releases SET release_day = ? WHERE id = ?')
+  const updateStep = db.prepare(`
+    UPDATE plan_steps SET position = ?, due_date = ?, status = ?, moved_from = ? WHERE release_id = ? AND step_id = ?
+  `)
+  const readStepIds = db.prepare('SELECT step_id FROM plan_steps WHERE release_id = ?')
+  const deleteStep = db.prepare('DELETE FROM plan_steps WHERE release_id = ? AND step_id = ?')
 
   const transaction = (work: () => void) => {
     db.exec('BEGIN')
@@ -141,20 +158,55 @@ export function createReleaseStore(
     return { release: toRelease(row), plan: { ...rebuilt, steps } }
   }
 
+  /** Saves a changed plan: release day, each step's dates and status, and steps it dropped. */
+  const save = (releaseId: number, plan: ReleasePlan): void => {
+    const kept = new Set(plan.steps.map((s) => s.stepId))
+    db.exec('BEGIN')
+    try {
+      updateReleaseDay.run(plan.releaseDay, releaseId)
+      plan.steps.forEach((s, position) => {
+        updateStep.run(position, s.dueDate, s.status, s.movedFrom, releaseId, s.stepId)
+      })
+      for (const { step_id } of readStepIds.all(releaseId) as unknown as { step_id: string }[]) {
+        if (!kept.has(step_id)) deleteStep.run(releaseId, step_id)
+      }
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  /** Applies a change to a release's plan, brings it up to today, saves and returns it. */
+  const change = (releaseId: number, edit: (plan: ReleasePlan) => ReleasePlan): ReleaseToday | null => {
+    const current = get(releaseId)
+    if (!current) return null
+    const day = today()
+    const { plan, lost } = markMissed(edit(current.plan), day)
+    if (plan !== current.plan) save(releaseId, plan)
+    return { ...(get(releaseId) as ReleaseWithPlan), today: day, lost }
+  }
+
+  const mustChange = (releaseId: number, edit: (plan: ReleasePlan) => ReleasePlan): ReleaseToday => {
+    const result = change(releaseId, edit)
+    if (!result) throw new Error(`No release with id ${releaseId}`)
+    return result
+  }
+
   return {
     start({ trackId, releaseDay, overrides: input = {}, compress = false }) {
       if (!tracks.get(trackId)) throw new Error(`No track with id ${trackId}`)
       if (!isCalendarDate(releaseDay)) throw new Error('Pick a release day (year, month and day)')
-      const today = localDay(now())
-      if (releaseDay < today) throw new Error('Pick a release day from today on')
-      const shortNotice = checkReleaseDay(releaseDay, today).find((w) => w.kind === 'short-notice')
+      const day = today()
+      if (releaseDay < day) throw new Error('Pick a release day from today on')
+      const shortNotice = checkReleaseDay(releaseDay, day).find((w) => w.kind === 'short-notice')
       if (shortNotice && !compress) {
         throw new Error(
           `${shortNotice.message} The first Friday that still works is ${shortNotice.suggestedDay}.`
         )
       }
       const overrides = checkOverrides(input)
-      const plan = buildPlan(newest, profile.get(), { releaseDay, today, compress, overrides })
+      const plan = buildPlan(newest, profile.get(), { releaseDay, today: day, compress, overrides })
 
       let releaseId = 0
       transaction(() => {
@@ -167,7 +219,7 @@ export function createReleaseStore(
             overrides.budget,
             overrides.goal,
             now().toISOString(),
-            today,
+            day,
             plan.compressed ? 1 : 0
           ).lastInsertRowid
         )
@@ -181,7 +233,7 @@ export function createReleaseStore(
       const current = get(releaseId)
       const found = find(releaseId)
       if (!current || !found) throw new Error(`No release with id ${releaseId}`)
-      const next = rebuildPostingDays(current.plan, found.playbook, cadence, localDay(now()))
+      const next = rebuildPostingDays(current.plan, found.playbook, cadence, today())
       transaction(() => {
         updateCadence.run(JSON.stringify(cadence), releaseId)
         saveSteps(releaseId, current.plan.steps, next.steps)
@@ -190,7 +242,10 @@ export function createReleaseStore(
     },
     list() {
       return (readAll.all() as unknown as ReleaseRow[]).map(toRelease)
-    }
+    },
+    openToday: (releaseId) => change(releaseId, (plan) => plan),
+    actOnStep: (releaseId, stepId, action) => mustChange(releaseId, (plan) => applyStepAction(plan, stepId, action)),
+    moveReleaseDay: (releaseId, newDay) => mustChange(releaseId, (plan) => moveReleaseDay(plan, newDay))
   }
 }
 

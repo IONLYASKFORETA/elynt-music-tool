@@ -81,6 +81,18 @@ describe('ffmpegArgs', () => {
     expect(args).toContain('-t 2.500000 -i C:\\Bounces\\flip.wav')
   })
 
+  it('starts the sound at the cut, so a 15 s clip from the drop hears the drop', () => {
+    const args = ffmpegArgs({ ...base, encoder: 'nvenc', audioStart: 60, audioSeconds: 15 }).join(' ')
+    expect(args).toContain('-ss 60.000000 -t 15.000000 -i C:\\Bounces\\flip.wav')
+  })
+
+  it('leaves the sound out of a silent video, such as a Spotify Canvas', () => {
+    const args = ffmpegArgs({ ...base, encoder: 'nvenc', audioPath: null })
+    expect(args).not.toContain('C:\\Bounces\\flip.wav')
+    expect(args).not.toContain('-c:a')
+    expect(args.join(' ')).toContain('-map 0:v:0 -an')
+  })
+
   it('falls back to x264 on the CPU', () => {
     expect(ffmpegArgs({ ...base, encoder: 'x264' })).toContain('libx264')
   })
@@ -170,6 +182,52 @@ describe('video exports', () => {
     },
     60_000
   )
+
+  it(
+    'renders a planned clip: its own size, a cut of the sound from its start, or no sound at all',
+    async () => {
+      const wav = join(dir, 'long.wav')
+      writeWav(wav, 3)
+      const track = tracks.addFromMixdown(wav)
+      const exports = createVideoExports({ ffmpegPath: ffmpeg, tracks })
+      const plan = (audioBitrate: number | null) => ({
+        preset: 'vertical' as const,
+        variant: 'clean' as const,
+        width: 108,
+        height: 192,
+        fps: 30,
+        videoBitrate: 1_000_000,
+        audioBitrate,
+        layout: 'vertical' as const,
+        startSeconds: 2,
+        seconds: 0.5,
+        frames: 15,
+        loop: null
+      })
+      for (const audioBitrate of [128_000, null]) {
+        const out = join(dir, `clip-${audioBitrate}.mp4`)
+        const job = exports.start({ trackId: track.id, plan: plan(audioBitrate), encoder: 'x264', outputPath: out })
+        expect(job).toMatchObject({ width: 108, height: 192, fps: 30, frames: 15 })
+        const grey = solidFrame(job.width, job.height, [90, 90, 90])
+        for (let n = 0; n < job.frames; n++) await exports.writeFrame(job.jobId, grey)
+        await exports.finish(job.jobId)
+        const facts = await probeExport(ffmpeg, out)
+        expect(facts.video).toMatchObject({ width: 108, height: 192, frames: 15 })
+        if (audioBitrate) expect(Math.abs(facts.audio.seconds - 0.5)).toBeLessThan(0.03)
+        else expect(facts.audio.codec).toBe('')
+      }
+    },
+    60_000
+  )
+
+  it('refuses a planned clip of a size H.264 cannot take', () => {
+    const wav = join(dir, 'clip.wav')
+    writeWav(wav, 0.5)
+    const track = tracks.addFromMixdown(wav)
+    const exports = createVideoExports({ ffmpegPath: ffmpeg, tracks })
+    const plan = { preset: 'square', variant: 'clean', width: 107, height: 108, fps: 30, videoBitrate: 1e6, audioBitrate: null, layout: 'square', startSeconds: 0, seconds: 0.5, frames: 15, loop: null } as const
+    expect(() => exports.start({ trackId: track.id, plan, encoder: 'x264', outputPath: join(dir, 'x.mp4') })).toThrow(/size/)
+  })
 
   it('a frame of the wrong size stops the export and removes its file', async () => {
     const wav = join(dir, 'clip.wav')

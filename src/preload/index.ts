@@ -70,7 +70,8 @@ const api: ElyntApi = {
     reveal: (path) => ipcRenderer.invoke(channels.revealExport, path)
   },
   visualizer: {
-    safeZones: () => ipcRenderer.invoke(channels.safeZones)
+    safeZones: () => ipcRenderer.invoke(channels.safeZones),
+    askNote: (request) => ipcRenderer.invoke(channels.askVisionNote, request)
   },
   bench: {
     config: () => ipcRenderer.invoke(channels.benchConfig),
@@ -112,6 +113,13 @@ const api: ElyntApi = {
     save: (level, name, data) => ipcRenderer.invoke(channels.savePreset, level, name, data),
     list: (level) => ipcRenderer.invoke(channels.listPresets, level),
     delete: (id) => ipcRenderer.invoke(channels.deletePreset, id)
+  },
+  visions: {
+    latest: (trackId) => ipcRenderer.invoke(channels.latestVisions, trackId),
+    generate: (request) => ipcRenderer.invoke(channels.generateVisions, request),
+    getWorking: (trackId) => ipcRenderer.invoke(channels.getWorkingVision, trackId),
+    saveWorking: (trackId, vision, from) => ipcRenderer.invoke(channels.saveWorkingVision, trackId, vision, from),
+    trackCost: (trackId) => ipcRenderer.invoke(channels.visionTrackCost, trackId)
   },
   helper: {
     status: () => ipcRenderer.invoke(channels.helperStatus),

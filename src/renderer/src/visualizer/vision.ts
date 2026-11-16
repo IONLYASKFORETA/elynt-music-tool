@@ -30,6 +30,8 @@ export interface Vision {
   grid: BeatGrid
   /** What the poster layers set: the track's title and the artist's name. Blank until given. */
   credits?: Credits
+  /** How hard the whole video reacts, 0 to 2: it scales every layer's strength. Missing reads as 1. */
+  intensity?: number
 }
 
 export interface VisionSection {
@@ -40,6 +42,8 @@ export interface VisionSection {
   scene: Scene
   /** How this section hands over to the next. The last section's is never used. Missing reads as a cut. */
   transition?: TransitionStyle
+  /** How hard this section reacts, 0 to 2, on top of the video's intensity. Missing reads as 1. */
+  intensity?: number
 }
 
 /** How hard each kind of section pushes its layers by default. */
@@ -88,6 +92,20 @@ function defaultSectionScene(label: SectionLabel): Scene {
     return { ...layer, reactivity: { reactsTo, strength: Math.min(1, layer.reactivity.strength * (0.5 + strength)) } }
   })
   return { layers }
+}
+
+/**
+ * Whether a saved vision still lines up with the track's sections: same labels, starts and ends,
+ * in order, on the same beat grid. Moving or relabelling a section, or nudging the grid, in the
+ * "What I heard" check makes it stale.
+ */
+export function fitsSections(saved: unknown, sections: Section[], grid: BeatGrid = NO_GRID): saved is Vision {
+  const vision = saved as Partial<Vision> | null
+  const s = vision?.sections
+  if (!Array.isArray(s) || s.length !== sections.length || !Array.isArray(vision!.palette) || !Array.isArray(vision!.moments)) return false
+  const sameTimes = (a: number[] | undefined, b: number[]) => Array.isArray(a) && a.length === b.length && a.every((t, i) => t === b[i])
+  if (!sameTimes(vision!.grid?.beats, grid.beats) || !sameTimes(vision!.grid?.downbeats, grid.downbeats)) return false
+  return s.every((v, i) => v.label === sections[i]!.label && v.start === sections[i]!.start && v.end === sections[i]!.end)
 }
 
 /** The section playing at t. Before the start it is the first; past the end, the last. */
@@ -154,7 +172,8 @@ export function planVisionFrame(
   const credits = vision.credits ?? NO_CONTEXT.credits
   const scenePlan = (sectionIndex: number) => {
     const section = vision.sections[sectionIndex]!
-    return planFrame(section.scene, features, t, size, signals, palette, { sectionIndex, sectionStart: section.start, credits, layout })
+    const intensity = (vision.intensity ?? 1) * (section.intensity ?? 1)
+    return planFrame(section.scene, features, t, size, signals, palette, { sectionIndex, sectionStart: section.start, credits, layout, intensity })
   }
   const transition = transitionAt(vision, t)
   let plan: FramePlan

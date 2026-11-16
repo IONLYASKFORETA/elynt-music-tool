@@ -27,6 +27,7 @@ import { createCredentialVault } from './keys/key-vault'
 import { REFERENCE_EXTENSIONS, type MixSetup } from '../shared/mix-setup'
 import type { ArtistProfile } from '../shared/profile'
 import type { StartRelease } from '../shared/release'
+import type { Cadence } from '../shared/release-plan'
 import { createTrackStems, type StemSplitter } from './stems'
 import { createSubjectImages, type SubjectGenerator } from './subject-images'
 import { MEDIA_SCHEME, mediaPath, type SubjectImageRequest } from '../shared/subject-images'
@@ -391,7 +392,15 @@ function start(): void {
   ipcMain.handle(channels.listReleases, () => releases.list())
   ipcMain.handle(channels.getRelease, (_event, releaseId: number) => releases.get(releaseId))
   ipcMain.handle(channels.startRelease, (_event, input: StartRelease) =>
-    releases.start({ trackId: Number(input.trackId), releaseDay: String(input.releaseDay) })
+    releases.start({
+      trackId: Number(input.trackId),
+      releaseDay: String(input.releaseDay),
+      overrides: input.overrides ?? {},
+      compress: input.compress === true
+    })
+  )
+  ipcMain.handle(channels.setReleaseCadence, (_event, releaseId: number, cadence: Cadence) =>
+    releases.setCadence(Number(releaseId), cadence)
   )
 
   ipcMain.handle(channels.getMixSetup, (_event, trackId: number) => mixSetup.get(trackId))

@@ -55,7 +55,8 @@ const api: ElyntApi = {
   releases: {
     list: () => ipcRenderer.invoke(channels.listReleases),
     get: (releaseId) => ipcRenderer.invoke(channels.getRelease, releaseId),
-    start: (input) => ipcRenderer.invoke(channels.startRelease, input)
+    start: (input) => ipcRenderer.invoke(channels.startRelease, input),
+    setCadence: (releaseId, cadence) => ipcRenderer.invoke(channels.setReleaseCadence, releaseId, cadence)
   },
   exports: {
     chooseOutput: (trackTitle, format) => ipcRenderer.invoke(channels.chooseExportOutput, trackTitle, format),

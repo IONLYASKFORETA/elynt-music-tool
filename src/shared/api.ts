@@ -8,6 +8,7 @@ import type { LiveSet } from './live-set'
 import type { MixSetup } from './mix-setup'
 import type { ArtistProfile } from './profile'
 import type { Release, ReleaseWithPlan, StartRelease } from './release'
+import type { Cadence } from './release-plan'
 import type { SplitJob, Stem } from './stems'
 import type { SubjectImage, SubjectImageRequest, SubjectJob } from './subject-images'
 import type { Track } from './track'
@@ -70,6 +71,8 @@ export interface ElyntApi {
     get(releaseId: number): Promise<ReleaseWithPlan | null>
     /** Builds the plan from the newest playbook and saves it. Rejects an unknown track or a bad date. */
     start(input: StartRelease): Promise<ReleaseWithPlan>
+    /** Sets the posting cadence and rebuilds the posting days from today on. */
+    setCadence(releaseId: number, cadence: Cadence): Promise<ReleaseWithPlan>
   }
   /** Video export. The window renders frames; the main process owns FFmpeg and the file. */
   exports: {
@@ -168,6 +171,7 @@ export const channels = {
   listReleases: 'releases:list',
   getRelease: 'releases:get',
   startRelease: 'releases:start',
+  setReleaseCadence: 'releases:set-cadence',
   getMixSetup: 'mix-setup:get',
   saveMixSetup: 'mix-setup:save',
   pickReferenceTracks: 'mix-setup:pick-reference-tracks',

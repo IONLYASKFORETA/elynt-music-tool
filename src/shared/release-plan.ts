@@ -1,5 +1,7 @@
-import { PHASES, type PhaseId, type Playbook, type PlaybookStep } from './playbook'
-import type { ArtistProfile } from './profile'
+import { PHASES, type Eligibility, type PhaseId, type Playbook, type PlaybookStep } from './playbook'
+import { DEFAULT_GOAL, type ArtistProfile, type GoalId } from './profile'
+import type { ReleaseOverrides } from './release'
+import type { SubgenreId } from './subgenres'
 
 /**
  * The plan engine (see #45): pure, no I/O. Turns the playbook, the artist profile and a release
@@ -17,6 +19,10 @@ export interface NewRelease {
   today?: string
   /** At short notice, build the compressed plan the owner agreed to. Ignored with enough notice. */
   compress?: boolean
+  /** Per-release choices that win over the artist profile; null or missing uses the profile. */
+  overrides?: Partial<ReleaseOverrides>
+  /** Posts a week per stretch of the plan; DEFAULT_CADENCE when missing. */
+  cadence?: Cadence
 }
 
 export type PlanStepStatus = 'open' | 'done' | 'skipped' | 'missed'
@@ -47,22 +53,192 @@ export interface ReleasePlan {
   warnings: PlanWarning[]
   /** True when the plan was built at short notice without the pitch-dependent steps. */
   compressed: boolean
+  /** The posting cadence the posting days were made from. */
+  cadence: Cadence
+  /** The release's budget (override, else the profile's, else $0) and how it is split. */
+  budget: BudgetSplit
+  /** The subgenre and goal drafts and proposals use: the release's override, else the profile's. */
+  subgenre: SubgenreId | null
+  goal: GoalId
 }
 
-export function buildPlan(playbook: Playbook, _profile: ArtistProfile, release: NewRelease): ReleasePlan {
+/** In US dollars. Paid placement is never part of it: curator reviews buy listens, not playlist spots. */
+export interface BudgetSplit {
+  total: number
+  /** SubmitHub or Groover reviews around R−14. */
+  curatorReviews: number
+  /** A DJ promo pool on release day. */
+  djPool: number
+  /** Kept for a boost once something starts working (the R+7 check-in can propose spending it). */
+  heldBack: number
+}
+
+/** The default split: about $50 for curator reviews and $10 for a DJ pool, scaled down below $60. */
+export function splitBudget(total: number): BudgetSplit {
+  const curatorReviews = total >= 60 ? 50 : Math.round((total * 5) / 6)
+  const djPool = total >= 60 ? 10 : Math.round(total - curatorReviews)
+  const heldBack = Math.round((total - curatorReviews - djPool) * 100) / 100
+  return { total, curatorReviews, djPool, heldBack }
+}
+
+/** Which outreach steps the budget lines pay for. */
+const BUDGET_STEPS: Record<string, keyof Omit<BudgetSplit, 'total' | 'heldBack'>> = {
+  'curator-reviews': 'curatorReviews',
+  'dj-promo-pool': 'djPool'
+}
+
+/** The dollars set aside for a step, or null for a step the budget doesn't pay for. */
+export function stepBudget(plan: ReleasePlan, stepId: string): number | null {
+  const line = BUDGET_STEPS[playbookStepId(stepId)]
+  return line ? plan.budget[line] : null
+}
+
+export function buildPlan(playbook: Playbook, profile: ArtistProfile, release: NewRelease): ReleasePlan {
   const { releaseDay, today } = release
   const warnings = today ? checkReleaseDay(releaseDay, today) : []
   const compressed = Boolean(today && release.compress && isShortNotice(releaseDay, today))
 
-  let steps = playbook.steps.map((step) => planStep(step, releaseDay))
+  const budget = release.overrides?.budget ?? profile.budgetPerRelease
+
+  const cadence = release.cadence ?? DEFAULT_CADENCE
+
+  const eligible: Playbook = {
+    ...playbook,
+    steps: playbook.steps.filter((s) => isEligible(s.eligibility, profile, budget))
+  }
+  const posting = postingSteps(eligible, cadence, releaseDay)
+  // Posting days stand where their playbook step stands, so same-day steps keep playbook order.
+  let steps = eligible.steps.flatMap((s) =>
+    isPostingStep(s.id) ? posting.filter((p) => p.step.id === s.id) : [planStep(s, releaseDay)]
+  )
   if (compressed && today) steps = compress(steps, playbook, releaseDay, today)
   // Array sort is stable, so steps on the same day keep playbook order.
   steps.sort((a, b) => a.offset - b.offset)
-  return { releaseDay, playbookVersion: playbook.version, steps, warnings, compressed }
+  return {
+    releaseDay,
+    playbookVersion: playbook.version,
+    steps,
+    warnings,
+    compressed,
+    cadence,
+    budget: splitBudget(budget ?? 0),
+    subgenre: release.overrides?.subgenre ?? profile.subgenres.main,
+    goal: release.overrides?.goal ?? profile.defaultGoal ?? DEFAULT_GOAL
+  }
+}
+
+// ---------------------------------------------------------------- Posting cadence
+
+/** The stretches of a plan the owner sets a posting cadence for, in posts a week (0 to 7). */
+export const CADENCE_WINDOWS = [
+  { id: 'buildUp', name: 'Build-up, R−14 to R−8', from: -14, to: -8 },
+  { id: 'launch', name: 'Launch, R−7 to R+7', from: -7, to: 7 },
+  { id: 'after', name: 'After, R+8 to R+28', from: 8, to: 28 }
+] as const
+
+export type CadenceWindowId = (typeof CADENCE_WINDOWS)[number]['id']
+export type Cadence = Record<CadenceWindowId, number>
+
+/** 3 a week from R−14, daily from R−7 to R+7, 3 a week until R+28. */
+export const DEFAULT_CADENCE: Cadence = { buildUp: 3, launch: 7, after: 3 }
+
+/**
+ * The playbook steps a posting day is made from, by the days they cover. The first day of each
+ * range keeps the playbook id; other days are "<id>#<offset>", so every plan step id is unique.
+ */
+const POSTING_TEMPLATES = [
+  { stepId: 'start-teasers', from: -14, to: -8 },
+  { stepId: 'daily-teasers', from: -7, to: -1 },
+  { stepId: 'release-day-posts', from: 0, to: 0 },
+  { stepId: 'keep-posting', from: 1, to: 28 }
+] as const
+
+/** True for a posting day: a step the cadence makes. */
+export function isPostingStep(stepId: string): boolean {
+  const id = playbookStepId(stepId)
+  return POSTING_TEMPLATES.some((t) => t.stepId === id)
+}
+
+/** Checks a cadence the owner typed: whole posts a week from 0 to 7 for every window. */
+export function isCadence(value: unknown): value is Cadence {
+  const c = value as Record<string, unknown> | null
+  return (
+    typeof c === 'object' &&
+    c !== null &&
+    CADENCE_WINDOWS.every((w) => Number.isInteger(c[w.id]) && (c[w.id] as number) >= 0 && (c[w.id] as number) <= 7)
+  )
+}
+
+/** The days from R a cadence posts on. Release day is always one; each week's posts are spread out. */
+export function postingOffsets(cadence: Cadence): number[] {
+  const offsets = new Set<number>([0])
+  for (const w of CADENCE_WINDOWS) {
+    const perWeek = cadence[w.id]
+    for (let weekStart = w.from; weekStart <= w.to; weekStart += 7) {
+      for (let i = 0; i < perWeek; i++) {
+        const offset = weekStart + Math.floor((i * 7) / perWeek)
+        if (offset <= w.to) offsets.add(offset)
+      }
+    }
+  }
+  return [...offsets].sort((a, b) => a - b)
+}
+
+/** The dated posting steps a cadence makes, for the templates the playbook has. */
+function postingSteps(playbook: Playbook, cadence: Cadence, releaseDay: string): PlanStep[] {
+  const steps: PlanStep[] = []
+  for (const offset of postingOffsets(cadence)) {
+    const template = POSTING_TEMPLATES.find((t) => offset >= t.from && offset <= t.to)
+    const step = template && playbook.steps.find((s) => s.id === template.stepId)
+    if (!template || !step) continue
+    const stepId = offset === template.from ? step.id : `${step.id}#${offset}`
+    steps.push({ ...planStep(step, releaseDay), stepId, offset, dueDate: addDays(releaseDay, offset) })
+  }
+  return steps
 }
 
 /**
- * The short-notice rule: the Spotify pitch (any step that drafts one), hard deadlines already
+ * The owner changed the cadence: posting days from today on are rebuilt from it. Days already
+ * past, done, skipped or moved by the owner are kept as they are; nothing else changes.
+ */
+export function rebuildPostingDays(plan: ReleasePlan, playbook: Playbook, cadence: Cadence, today: string): ReleasePlan {
+  const keep = (s: PlanStep) =>
+    !isPostingStep(s.stepId) || s.dueDate < today || s.status !== 'open' || s.movedFrom !== null
+  const kept = plan.steps.filter(keep)
+  const keptIds = new Set(kept.map((s) => s.stepId))
+  const fresh = postingSteps(playbook, cadence, plan.releaseDay).filter(
+    (s) => s.dueDate >= today && !keptIds.has(s.stepId)
+  )
+  const steps = [...kept, ...fresh].sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+  return { ...plan, cadence, steps }
+}
+
+/** The playbook step a plan step comes from: posting days are "keep-posting#5" and so on. */
+export function playbookStepId(planStepId: string): string {
+  return planStepId.split('#')[0] ?? planStepId
+}
+
+/**
+ * Whether the owner qualifies for a step. A number the profile hasn't filled in never qualifies
+ * (Marquee and Showcase stay hidden until the numbers are in). Platforms and the SoundCloud plan
+ * not filled in yet keep the step, so a half-filled profile still gets the whole plan.
+ */
+export function isEligible(e: Eligibility, profile: ArtistProfile, budget: number | null): boolean {
+  const atLeast = (value: number | null | undefined, min: number | undefined) =>
+    min === undefined || (value !== null && value !== undefined && value >= min)
+  const plan = profile.setupCheck.soundcloudPlan
+  return (
+    !e.notForSingles &&
+    atLeast(profile.audience.spotifyMonthlyListeners, e.minSpotifyMonthlyListeners) &&
+    atLeast(profile.audience.spotifyStreamsLast28Days, e.minStreamsLast28Days) &&
+    atLeast(budget, e.minBudget) &&
+    (!e.platforms || profile.platforms.length === 0 || e.platforms.some((p) => profile.platforms.includes(p))) &&
+    (!e.soundcloudPlans || plan === null || e.soundcloudPlans.includes(plan))
+  )
+}
+
+/**
+ * The short-notice rule:the Spotify pitch (any step that drafts one), hard deadlines already
  * passed, and every step that depends on one of those are dropped. Steps still possible but
  * already overdue are pulled to today.
  */
@@ -83,7 +259,8 @@ function compress(steps: PlanStep[], playbook: Playbook, releaseDay: string, tod
   }
   const todayOffset = daysBetween(releaseDay, today)
   return steps
-    .filter((s) => !lost.has(s.stepId))
+    .filter((s) => !lost.has(s.step.id))
+    .filter((s) => !(isPostingStep(s.stepId) && s.dueDate < today))
     .map((s) => (s.dueDate < today ? { ...s, offset: todayOffset, dueDate: today } : s))
 }
 

@@ -1,8 +1,22 @@
 import type { Playbook } from '../shared/playbook'
 import { PLAYBOOKS } from '../shared/playbooks'
-import type { GoalId } from '../shared/profile'
-import type { Release, ReleaseWithPlan, StartRelease } from '../shared/release'
-import { buildPlan, isCalendarDate, type PlanStep, type PlanStepStatus, type ReleasePlan } from '../shared/release-plan'
+import { GOALS, type GoalId } from '../shared/profile'
+import type { Release, ReleaseOverrides, ReleaseWithPlan, StartRelease } from '../shared/release'
+import {
+  buildPlan,
+  checkReleaseDay,
+  isCadence,
+  isCalendarDate,
+  isPostingStep,
+  localDay,
+  playbookStepId,
+  rebuildPostingDays,
+  type Cadence,
+  type NewRelease,
+  type PlanStep,
+  type PlanStepStatus,
+  type ReleasePlan
+} from '../shared/release-plan'
 import { isSubgenreId } from '../shared/subgenres'
 import type { SuiteDatabase } from './db/database'
 import type { ProfileStore } from './profile'
@@ -15,6 +29,8 @@ export interface ReleaseStore {
   get(releaseId: number): ReleaseWithPlan | null
   /** Every release, newest first. */
   list(): Release[]
+  /** Sets the release's posting cadence and rebuilds its posting days from today on. */
+  setCadence(releaseId: number, cadence: Cadence): ReleaseWithPlan
 }
 
 export interface ReleaseStoreDeps {
@@ -36,6 +52,9 @@ interface ReleaseRow {
   goal_override: string | null
   status: 'active' | 'closed'
   started_at: string
+  planned_on: string | null
+  compressed: number
+  cadence: string | null
 }
 
 interface PlanStepRow {
@@ -58,9 +77,15 @@ export function createReleaseStore(
   if (playbooks.length === 0) throw new Error('The Release Assistant needs at least one playbook')
   const newest = playbooks.reduce((a, b) => (b.version > a.version ? b : a))
 
-  const insertRelease = db.prepare(
-    'INSERT INTO releases (track_id, release_day, playbook_version, started_at) VALUES (?, ?, ?, ?)'
-  )
+  const insertRelease = db.prepare(`
+    INSERT INTO releases (
+      track_id, release_day, playbook_version, subgenre_override, budget_override, goal_override,
+      started_at, planned_on, compressed
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `)
+  const updateCadence = db.prepare('UPDATE releases SET cadence = ? WHERE id = ?')
+  const deleteStep = db.prepare('DELETE FROM plan_steps WHERE release_id = ? AND step_id = ?')
+  const updatePosition = db.prepare('UPDATE plan_steps SET position = ? WHERE release_id = ? AND step_id = ?')
   const insertStep = db.prepare(`
     INSERT INTO plan_steps (release_id, position, step_id, offset_days, due_date, hard_deadline, status, moved_from)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -69,46 +94,140 @@ export function createReleaseStore(
   const readAll = db.prepare(`${SELECT_RELEASE} ORDER BY r.started_at DESC, r.id DESC`)
   const readSteps = db.prepare('SELECT * FROM plan_steps WHERE release_id = ? ORDER BY position')
 
-  const get = (releaseId: number): ReleaseWithPlan | null => {
+  const transaction = (work: () => void) => {
+    db.exec('BEGIN')
+    try {
+      work()
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  /** Saves a plan's steps over what is stored: drops the gone, adds the new, keeps the order. */
+  const saveSteps = (releaseId: number, before: PlanStep[], after: PlanStep[]) => {
+    const afterIds = new Set(after.map((s) => s.stepId))
+    const beforeIds = new Set(before.map((s) => s.stepId))
+    for (const s of before) if (!afterIds.has(s.stepId)) deleteStep.run(releaseId, s.stepId)
+    after.forEach((s, position) => {
+      if (beforeIds.has(s.stepId)) updatePosition.run(position, releaseId, s.stepId)
+      else insertStep.run(releaseId, position, s.stepId, s.offset, s.dueDate, s.hardDeadline ? 1 : 0, s.status, s.movedFrom)
+    })
+  }
+
+  const find = (releaseId: number): { row: ReleaseRow; playbook: Playbook } | null => {
     const row = readRelease.get(releaseId) as unknown as ReleaseRow | undefined
     if (!row) return null
-    const release = toRelease(row)
-    const playbook = playbooks.find((p) => p.version === release.playbookVersion)
+    const playbook = playbooks.find((p) => p.version === row.playbook_version)
     if (!playbook) {
       throw new Error(
-        `This release was planned with playbook version ${release.playbookVersion}, which this version of the app doesn’t have`
+        `This release was planned with playbook version ${row.playbook_version}, which this version of the app doesn’t have`
       )
     }
-    const steps = (readSteps.all(releaseId) as unknown as PlanStepRow[]).map((s) => toPlanStep(s, playbook))
-    const plan: ReleasePlan = { releaseDay: release.releaseDay, playbookVersion: playbook.version, steps }
-    return { release, plan }
+    return { row, playbook }
+  }
+
+  const get = (releaseId: number): ReleaseWithPlan | null => {
+    const found = find(releaseId)
+    if (!found) return null
+    const { row, playbook } = found
+    const stored = (readSteps.all(releaseId) as unknown as PlanStepRow[]).map((s) => toPlanStep(s, playbook))
+    // Rebuilt from the same inputs, so warnings, budget and cadence read the same every time,
+    // and steps the owner has since qualified for (Marquee, Showcase) join the plan.
+    const rebuilt = buildPlan(playbook, profile.get(), newRelease(row))
+    const steps = withNewlyEligible(stored, rebuilt.steps)
+    if (steps.length !== stored.length) transaction(() => saveSteps(releaseId, stored, steps))
+    return { release: toRelease(row), plan: { ...rebuilt, steps } }
   }
 
   return {
-    start({ trackId, releaseDay }) {
+    start({ trackId, releaseDay, overrides: input = {}, compress = false }) {
       if (!tracks.get(trackId)) throw new Error(`No track with id ${trackId}`)
       if (!isCalendarDate(releaseDay)) throw new Error('Pick a release day (year, month and day)')
-      const plan = buildPlan(newest, profile.get(), { releaseDay })
-
-      db.exec('BEGIN')
-      let releaseId: number
-      try {
-        releaseId = Number(insertRelease.run(trackId, releaseDay, plan.playbookVersion, now().toISOString()).lastInsertRowid)
-        plan.steps.forEach((s, position) => {
-          insertStep.run(releaseId, position, s.stepId, s.offset, s.dueDate, s.hardDeadline ? 1 : 0, s.status, s.movedFrom)
-        })
-        db.exec('COMMIT')
-      } catch (error) {
-        db.exec('ROLLBACK')
-        throw error
+      const today = localDay(now())
+      if (releaseDay < today) throw new Error('Pick a release day from today on')
+      const shortNotice = checkReleaseDay(releaseDay, today).find((w) => w.kind === 'short-notice')
+      if (shortNotice && !compress) {
+        throw new Error(
+          `${shortNotice.message} The first Friday that still works is ${shortNotice.suggestedDay}.`
+        )
       }
+      const overrides = checkOverrides(input)
+      const plan = buildPlan(newest, profile.get(), { releaseDay, today, compress, overrides })
+
+      let releaseId = 0
+      transaction(() => {
+        releaseId = Number(
+          insertRelease.run(
+            trackId,
+            releaseDay,
+            plan.playbookVersion,
+            overrides.subgenre,
+            overrides.budget,
+            overrides.goal,
+            now().toISOString(),
+            today,
+            plan.compressed ? 1 : 0
+          ).lastInsertRowid
+        )
+        saveSteps(releaseId, [], plan.steps)
+      })
       return get(releaseId) as ReleaseWithPlan
     },
     get,
+    setCadence(releaseId, cadence) {
+      if (!isCadence(cadence)) throw new Error('Set each posting cadence to 0 to 7 posts a week')
+      const current = get(releaseId)
+      const found = find(releaseId)
+      if (!current || !found) throw new Error(`No release with id ${releaseId}`)
+      const next = rebuildPostingDays(current.plan, found.playbook, cadence, localDay(now()))
+      transaction(() => {
+        updateCadence.run(JSON.stringify(cadence), releaseId)
+        saveSteps(releaseId, current.plan.steps, next.steps)
+      })
+      return get(releaseId) as ReleaseWithPlan
+    },
     list() {
       return (readAll.all() as unknown as ReleaseRow[]).map(toRelease)
     }
   }
+}
+
+/** What buildPlan needs to rebuild a stored release's plan exactly as it was built. */
+function newRelease(row: ReleaseRow): NewRelease {
+  const cadence: unknown = row.cadence === null ? null : JSON.parse(row.cadence)
+  return {
+    releaseDay: row.release_day,
+    ...(row.planned_on === null ? {} : { today: row.planned_on }),
+    compress: row.compressed === 1,
+    overrides: toRelease(row).overrides,
+    ...(isCadence(cadence) ? { cadence } : {})
+  }
+}
+
+/** Steps in the rebuilt plan but not the stored one, put in date order among the stored ones. */
+function withNewlyEligible(stored: PlanStep[], rebuilt: PlanStep[]): PlanStep[] {
+  const have = new Set(stored.map((s) => s.stepId))
+  const added = rebuilt.filter(
+    (s) => !have.has(s.stepId) && !isPostingStep(s.stepId) && Object.keys(s.step.eligibility).length > 0
+  )
+  const steps = [...stored]
+  for (const s of added) {
+    const at = steps.findIndex((t) => t.dueDate > s.dueDate)
+    steps.splice(at === -1 ? steps.length : at, 0, s)
+  }
+  return steps
+}
+
+function checkOverrides(input: Partial<ReleaseOverrides>): ReleaseOverrides {
+  const subgenre = input.subgenre ?? null
+  if (subgenre !== null && !isSubgenreId(subgenre)) throw new Error(`Unknown subgenre: ${String(subgenre)}`)
+  const goal = input.goal ?? null
+  if (goal !== null && !GOALS.some((g) => g.id === goal)) throw new Error(`Unknown goal: ${String(goal)}`)
+  const budget = input.budget ?? null
+  if (budget !== null && (!Number.isFinite(budget) || budget < 0)) throw new Error('Budget must be 0 or more')
+  return { subgenre, budget: budget === null ? null : Math.round(budget * 100) / 100, goal }
 }
 
 function toRelease(row: ReleaseRow): Release {
@@ -129,7 +248,7 @@ function toRelease(row: ReleaseRow): Release {
 }
 
 function toPlanStep(row: PlanStepRow, playbook: Playbook): PlanStep {
-  const step = playbook.steps.find((s) => s.id === row.step_id)
+  const step = playbook.steps.find((s) => s.id === playbookStepId(row.step_id))
   if (!step) throw new Error(`Playbook version ${playbook.version} has no step "${row.step_id}"`)
   return {
     stepId: row.step_id,

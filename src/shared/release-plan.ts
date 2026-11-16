@@ -237,8 +237,14 @@ export function isEligible(e: Eligibility, profile: ArtistProfile, budget: numbe
   )
 }
 
+/** The playbook steps a release leaves out because the owner doesn't qualify for them yet. */
+export function hiddenSteps(playbook: Playbook, profile: ArtistProfile, overrides?: Partial<ReleaseOverrides>): string[] {
+  const budget = overrides?.budget ?? profile.budgetPerRelease
+  return playbook.steps.filter((s) => !isEligible(s.eligibility, profile, budget)).map((s) => s.id)
+}
+
 /**
- * The short-notice rule:the Spotify pitch (any step that drafts one), hard deadlines already
+ * The short-notice rule: the Spotify pitch (any step that drafts one), hard deadlines already
  * passed, and every step that depends on one of those are dropped. Steps still possible but
  * already overdue are pulled to today.
  */

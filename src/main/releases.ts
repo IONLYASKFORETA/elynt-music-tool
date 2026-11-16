@@ -7,7 +7,7 @@ import {
   checkReleaseDay,
   isCadence,
   isCalendarDate,
-  isPostingStep,
+  hiddenSteps,
   localDay,
   playbookStepId,
   rebuildPostingDays,
@@ -67,6 +67,7 @@ interface ReleaseRow {
   planned_on: string | null
   compressed: number
   cadence: string | null
+  hidden_steps: string
 }
 
 interface PlanStepRow {
@@ -92,9 +93,10 @@ export function createReleaseStore(
   const insertRelease = db.prepare(`
     INSERT INTO releases (
       track_id, release_day, playbook_version, subgenre_override, budget_override, goal_override,
-      started_at, planned_on, compressed
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      started_at, planned_on, compressed, hidden_steps
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
+  const updateHidden = db.prepare('UPDATE releases SET hidden_steps = ? WHERE id = ?')
   const updateCadence = db.prepare('UPDATE releases SET cadence = ? WHERE id = ?')
   const updatePosition = db.prepare('UPDATE plan_steps SET position = ? WHERE release_id = ? AND step_id = ?')
   const insertStep = db.prepare(`
@@ -153,8 +155,15 @@ export function createReleaseStore(
     // Rebuilt from the same inputs, so warnings, budget and cadence read the same every time,
     // and steps the owner has since qualified for (Marquee, Showcase) join the plan.
     const rebuilt = buildPlan(playbook, profile.get(), newRelease(row))
-    const steps = withNewlyEligible(stored, rebuilt.steps)
-    if (steps.length !== stored.length) transaction(() => saveSteps(releaseId, stored, steps))
+    const hidden: string[] = JSON.parse(row.hidden_steps)
+    const steps = withNewlyEligible(stored, rebuilt.steps, hidden)
+    if (steps.length !== stored.length) {
+      const shown = new Set(steps.map((s) => s.step.id))
+      transaction(() => {
+        saveSteps(releaseId, stored, steps)
+        updateHidden.run(JSON.stringify(hidden.filter((id) => !shown.has(id))), releaseId)
+      })
+    }
     return { release: toRelease(row), plan: { ...rebuilt, steps } }
   }
 
@@ -220,7 +229,8 @@ export function createReleaseStore(
             overrides.goal,
             now().toISOString(),
             day,
-            plan.compressed ? 1 : 0
+            plan.compressed ? 1 : 0,
+            JSON.stringify(hiddenSteps(newest, profile.get(), overrides))
           ).lastInsertRowid
         )
         saveSteps(releaseId, [], plan.steps)
@@ -261,12 +271,13 @@ function newRelease(row: ReleaseRow): NewRelease {
   }
 }
 
-/** Steps in the rebuilt plan but not the stored one, put in date order among the stored ones. */
-function withNewlyEligible(stored: PlanStep[], rebuilt: PlanStep[]): PlanStep[] {
+/**
+ * Steps hidden when the plan was built that the rebuilt plan now has (the owner qualifies),
+ * put in date order among the stored ones. Steps the plan dropped for other reasons stay out.
+ */
+function withNewlyEligible(stored: PlanStep[], rebuilt: PlanStep[], hidden: string[]): PlanStep[] {
   const have = new Set(stored.map((s) => s.stepId))
-  const added = rebuilt.filter(
-    (s) => !have.has(s.stepId) && !isPostingStep(s.stepId) && Object.keys(s.step.eligibility).length > 0
-  )
+  const added = rebuilt.filter((s) => hidden.includes(s.stepId) && !have.has(s.stepId))
   const steps = [...stored]
   for (const s of added) {
     const at = steps.findIndex((t) => t.dueDate > s.dueDate)

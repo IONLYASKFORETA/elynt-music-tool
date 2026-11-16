@@ -263,10 +263,12 @@ export const migrations: Migration[] = [
     name: 'release plan rules',
     // Release Assistant plan rules (R2). planned_on is the day the plan was built, so the
     // short-notice rule reads the same every time the plan is rebuilt. cadence is the owner's
-    // posting cadence as JSON, null for the default. Streams in the last 28 days gate Marquee
-    // and Showcase.
+    // posting cadence as JSON, null for the default. hidden_steps lists, as JSON, the playbook
+    // steps the owner didn't qualify for; each joins the plan once the profile qualifies. Streams
+    // in the last 28 days gate Marquee and Showcase.
     sql: `
       ALTER TABLE releases ADD COLUMN planned_on TEXT;
+      ALTER TABLE releases ADD COLUMN hidden_steps TEXT NOT NULL DEFAULT '[]';
       ALTER TABLE releases ADD COLUMN compressed INTEGER NOT NULL DEFAULT 0 CHECK (compressed IN (0, 1));
       ALTER TABLE releases ADD COLUMN cadence TEXT;
       ALTER TABLE artist_profile ADD COLUMN spotify_streams_28d INTEGER;

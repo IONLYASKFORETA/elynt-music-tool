@@ -107,6 +107,10 @@ _Avoid_: "drop" (a drop is a section).
 
 **Playbook**: the fixed set of steps and timings that ships with the Release Assistant. A release plan is built from the playbook and then personalized.
 
+**Compressed plan**: the release plan for a release day under 21 days away. The Spotify pitch is lost, so its steps are left out, and steps already overdue are moved to the day the plan was built.
+
+**Posting cadence**: how many posts a week the plan asks for in each stretch (build-up R−14 to R−8, launch R−7 to R+7, after R+8 to R+28). The plan turns it into dated **posting days**; release day is always one.
+
 **Draft**: text the Release Assistant writes for the owner to post or send themselves, such as a caption, a pitch, or an email. The suite never posts or sends a draft on its own.
 
 **Check-in**: a point after release day (7 and 28 days) where the owner types in a few numbers and the release plan adapts.

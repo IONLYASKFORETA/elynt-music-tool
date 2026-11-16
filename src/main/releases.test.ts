@@ -172,6 +172,35 @@ describe('a running release (R2)', () => {
     expect(later?.plan.steps).toEqual(grown?.plan.steps)
   })
 
+  it('never brings back an eligible step the plan dropped after a missed hard deadline', () => {
+    const playbook: Playbook = {
+      version: 1,
+      steps: currentPlaybook().steps.filter((s) => ['distrokid-deadline', 'marquee'].includes(s.id))
+    }
+    const gated = { ...playbook.steps[1]!, dependsOn: ['distrokid-deadline'] }
+    const withGatedDependent = { ...playbook, steps: [playbook.steps[0]!, gated] }
+    createProfileStore(db).save({
+      ...emptyProfile(),
+      audience: { followers: {}, spotifyMonthlyListeners: 5200, spotifyStreamsLast28Days: 1400 }
+    })
+    let today = '2026-11-16'
+    const s = createReleaseStore(db, {
+      tracks,
+      profile: createProfileStore(db),
+      playbooks: [withGatedDependent],
+      now: fixedNow,
+      today: () => today
+    })
+    const started = s.start({ trackId: tracks.addFromMixdown('D:\\Music\\A.wav').id, releaseDay: '2027-01-15' })
+    expect(started.plan.steps.map((x) => x.stepId)).toEqual(['distrokid-deadline', 'marquee'])
+
+    today = '2026-12-28' // the R−21 deadline (2026-12-25) has passed
+    const opened = s.openToday(started.release.id)
+
+    expect(opened?.lost.map((l) => l.dropped)).toEqual([['marquee']])
+    expect(s.get(started.release.id)?.plan.steps.map((x) => x.stepId)).toEqual(['distrokid-deadline'])
+  })
+
   it('rebuilds the posting days when the owner changes the cadence, and keeps the new cadence', () => {
     const track = tracks.addFromMixdown('D:\\Music\\A.wav')
     const started = store().start({ trackId: track.id, releaseDay: '2027-01-15' })

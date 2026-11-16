@@ -176,5 +176,19 @@ export const migrations: Migration[] = [
       );
       CREATE INDEX plan_steps_release ON plan_steps (release_id, position);
     `
+  },
+  {
+    version: 11,
+    name: 'release plan rules',
+    // Release Assistant plan rules (R2). planned_on is the day the plan was built, so the
+    // short-notice rule reads the same every time the plan is rebuilt. cadence is the owner's
+    // posting cadence as JSON, null for the default. Streams in the last 28 days gate Marquee
+    // and Showcase.
+    sql: `
+      ALTER TABLE releases ADD COLUMN planned_on TEXT;
+      ALTER TABLE releases ADD COLUMN compressed INTEGER NOT NULL DEFAULT 0 CHECK (compressed IN (0, 1));
+      ALTER TABLE releases ADD COLUMN cadence TEXT;
+      ALTER TABLE artist_profile ADD COLUMN spotify_streams_28d INTEGER;
+    `
   }
 ]

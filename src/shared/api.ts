@@ -25,6 +25,8 @@ import type { Track } from './track'
 import type { VisionNoteRequest, VisionNoteResult } from './vision-note'
 import type { HistoryState, Preset, PresetLevel, Snapshot, VisionKey } from './vision-history'
 import type { RecordedChoice, VisionChoice } from './vision-choices'
+import type { Series } from './series'
+import type { TasteEdits, TasteProfile } from './taste-profile'
 import type { VisionFlowRequest, VisionFlowResult, VisionRemixRequest, VisionRemixResult, VisionSet, WorkingVision } from './visions'
 
 /** What the preload script exposes to the UI as `window.elynt`. */
@@ -234,6 +236,23 @@ export interface ElyntApi {
     choices(trackId?: number): Promise<RecordedChoice[]>
   }
   /**
+   * Memory across tracks (V19): the taste profile learned from picks, remixes and overrides, which
+   * Aden can read and edit, and series of tracks whose visions share a family look.
+   */
+  taste: {
+    get(): Promise<TasteProfile>
+    /** Replaces Aden's edits: his own words and the learned lines he hid. */
+    edit(edits: TasteEdits): Promise<TasteProfile>
+  }
+  series: {
+    list(): Promise<Series[]>
+    create(name: string): Promise<Series>
+    rename(id: number, name: string): Promise<Series>
+    remove(id: number): Promise<void>
+    /** Puts a track in a series, or in none with null. */
+    assign(trackId: number, seriesId: number | null): Promise<void>
+  }
+  /**
    * Subject images (V9): options for a track's Subject layers, made ahead of time by the helper's
    * local image model. Show one with mediaUrl(image.path) from shared/subject-images.
    */
@@ -352,6 +371,13 @@ export const channels = {
   remixVision: 'visions:remix',
   recordVisionChoice: 'visions:record-choice',
   listVisionChoices: 'visions:choices',
+  getTaste: 'taste:get',
+  editTaste: 'taste:edit',
+  listSeries: 'series:list',
+  createSeries: 'series:create',
+  renameSeries: 'series:rename',
+  removeSeries: 'series:remove',
+  assignSeries: 'series:assign',
   helperStatus: 'helper:status',
   helperStatusChanged: 'helper:status-changed',
   probeTrack: 'helper:probe-track',

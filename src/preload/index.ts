@@ -169,6 +169,17 @@ const api: ElyntApi = {
     recordChoice: (trackId, choice) => ipcRenderer.invoke(channels.recordVisionChoice, trackId, choice),
     choices: (trackId) => ipcRenderer.invoke(channels.listVisionChoices, trackId)
   },
+  taste: {
+    get: () => ipcRenderer.invoke(channels.getTaste),
+    edit: (edits) => ipcRenderer.invoke(channels.editTaste, edits)
+  },
+  series: {
+    list: () => ipcRenderer.invoke(channels.listSeries),
+    create: (name) => ipcRenderer.invoke(channels.createSeries, name),
+    rename: (id, name) => ipcRenderer.invoke(channels.renameSeries, id, name),
+    remove: (id) => ipcRenderer.invoke(channels.removeSeries, id),
+    assign: (trackId, seriesId) => ipcRenderer.invoke(channels.assignSeries, trackId, seriesId)
+  },
   helper: {
     status: () => ipcRenderer.invoke(channels.helperStatus),
     onStatus: (listener) => {

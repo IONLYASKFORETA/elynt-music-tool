@@ -1,4 +1,5 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useState } from 'react'
+import { DRAFT_SPECS, type Draft, type StepDrafts } from '../../shared/drafts'
 import { formatOffset, LANES, STEP_RULES, TAGS } from '../../shared/playbook'
 import type { Release, ReleaseToday, ReleaseWithPlan } from '../../shared/release'
 import { boardOf } from '../../shared/release-board'
@@ -54,7 +55,7 @@ type PlanTab = (typeof PLAN_TABS)[number]['id']
 
 /** The open plan, for step details that show plan-wide things such as the budget split. */
 const PlanContext = createContext<ReleasePlan | null>(null)
-/** The release whose plan is showing, for step parts that save to it (check-in forms). */
+/** The release whose plan is showing, for step parts that save to it (check-in forms, drafts). */
 const ReleaseIdContext = createContext<number | null>(null)
 
 function dollars(amount: number): string {
@@ -558,8 +559,28 @@ const STATUS_NAMES: Record<PlanStep['status'], string | null> = {
  */
 function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
   const [moveTo, setMoveTo] = useState('')
-  const plan = useContext(PlanContext)
   const releaseId = useContext(ReleaseIdContext)
+  const [ai, setAi] = useState<StepDrafts | null>(null)
+  const [aiError, setAiError] = useState<string | null>(null)
+  const [writing, setWriting] = useState(false)
+
+  // Drafts and tailored coaching are written when the step is first opened, then read back.
+  useEffect(() => {
+    if (releaseId === null) return
+    let live = true
+    setWriting(true)
+    window.elynt.drafts
+      .openStep(releaseId, s.stepId)
+      .then(
+        (next) => live && setAi(next),
+        (e: unknown) => live && setAiError(message(e))
+      )
+      .finally(() => live && setWriting(false))
+    return () => {
+      live = false
+    }
+  }, [releaseId, s.stepId])
+  const plan = useContext(PlanContext)
   const checkInKind = checkInKindOfStep(s.stepId)
   const budget = plan ? stepBudget(plan, s.stepId) : null
   const when = s.step.when
@@ -578,9 +599,33 @@ function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
       <dt>What</dt>
       <dd>{s.step.what}</dd>
       <dt>Why</dt>
-      <dd>{s.step.why}</dd>
+      <dd>{ai?.coaching?.why ?? s.step.why}</dd>
       <dt>How</dt>
-      <dd>{s.step.how}</dd>
+      <dd>{ai?.coaching?.how ?? s.step.how}</dd>
+      {ai?.coaching && (
+        <dd className="step-coached">
+          <details>
+            <summary>Tailored to you by Claude · show the playbook text</summary>
+            <p>{s.step.why}</p>
+            <p>{s.step.how}</p>
+          </details>
+        </dd>
+      )}
+      {releaseId !== null && (
+        <DraftList
+          releaseId={releaseId}
+          step={s}
+          state={ai}
+          writing={writing}
+          error={aiError}
+          onChange={(next) => {
+            setAiError(null)
+            setAi(next)
+          }}
+          onBusy={setWriting}
+          onError={setAiError}
+        />
+      )}
       {budget !== null && (
         <>
           <dt>Budget</dt>
@@ -626,5 +671,178 @@ function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
         </button>
       </dd>
     </dl>
+  )
+}
+
+/** A step's drafts with Copy, Edit, Regenerate and Tweak (R5). Shows a needs-internet note offline. */
+function DraftList({
+  releaseId,
+  step: s,
+  state,
+  writing,
+  error,
+  onChange,
+  onBusy,
+  onError
+}: {
+  releaseId: number
+  step: PlanStep
+  state: StepDrafts | null
+  writing: boolean
+  error: string | null
+  onChange: (next: StepDrafts) => void
+  onBusy: (busy: boolean) => void
+  onError: (message: string) => void
+}) {
+  const kinds = s.step.draftKinds.filter((k) => DRAFT_SPECS[k])
+  const problem = state?.problem ?? null
+  if (kinds.length === 0 && !problem && !error) return null
+
+  const run = async (call: () => Promise<StepDrafts>) => {
+    onBusy(true)
+    try {
+      onChange(await call())
+    } catch (e) {
+      onError(message(e))
+    } finally {
+      onBusy(false)
+    }
+  }
+  const replaceDraft = (draft: Draft) => {
+    if (state) onChange({ ...state, drafts: state.drafts.map((d) => (d.id === draft.id ? draft : d)) })
+  }
+
+  return (
+    <>
+      <dt>Drafts</dt>
+      <dd className="drafts">
+        {problem && (
+          <p className={problem.code === 'other' ? 'error' : 'hint draft-offline'} role="status">
+            {problem.message}
+          </p>
+        )}
+        {error && <p className="error">{error}</p>}
+        {writing && <p className="hint">Claude is writing…</p>}
+        {kinds.map((kind) => {
+          const spec = DRAFT_SPECS[kind]!
+          const drafts = state?.drafts.filter((d) => d.kind === kind) ?? []
+          return (
+            <div key={kind} className="draft-kind">
+              <h4>
+                {spec.name}
+                <button
+                  disabled={writing}
+                  onClick={() => void run(() => window.elynt.drafts.regenerate(releaseId, s.stepId, kind))}
+                >
+                  {drafts.length ? 'Regenerate' : 'Write it'}
+                </button>
+              </h4>
+              {drafts.map((d) => (
+                <DraftCard
+                  key={d.id}
+                  draft={d}
+                  maxChars={spec.maxChars}
+                  busy={writing}
+                  onSaved={replaceDraft}
+                  onError={onError}
+                  onTweak={(note) => void run(() => window.elynt.drafts.tweak(releaseId, s.stepId, d.id, note))}
+                />
+              ))}
+            </div>
+          )
+        })}
+      </dd>
+    </>
+  )
+}
+
+function DraftCard({
+  draft: d,
+  maxChars,
+  busy,
+  onSaved,
+  onError,
+  onTweak
+}: {
+  draft: Draft
+  maxChars: number
+  busy: boolean
+  onSaved: (draft: Draft) => void
+  onError: (message: string) => void
+  onTweak: (note: string) => void
+}) {
+  const [editing, setEditing] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(d.text)
+      setCopied(true)
+      onSaved(await window.elynt.drafts.markUsed(d.id))
+    } catch (e) {
+      onError(message(e))
+    }
+  }
+  const save = async () => {
+    if (editing === null) return
+    try {
+      onSaved(await window.elynt.drafts.edit(d.id, editing))
+      setEditing(null)
+    } catch (e) {
+      onError(message(e))
+    }
+  }
+
+  return (
+    <div className="draft">
+      {editing === null ? (
+        <p className="draft-text">{d.text}</p>
+      ) : (
+        <textarea value={editing} rows={5} onChange={(e) => setEditing(e.target.value)} />
+      )}
+      <p className="draft-meta">
+        {(editing ?? d.text).length} / {maxChars} characters
+        {d.used && <span className="badge">Used</span>}
+        {d.edited && <span className="badge">Edited</span>}
+      </p>
+      {d.warnings.map((w) => (
+        <p key={w.rule} className="error">
+          {w.message}
+        </p>
+      ))}
+      <div className="step-actions draft-actions">
+        {editing === null ? (
+          <>
+            <button className="add" onClick={() => void copy()}>
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+            <button onClick={() => setEditing(d.text)}>Edit</button>
+            <input
+              placeholder="Tweak: shorter, more hype…"
+              aria-label="Tweak note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <button
+              disabled={busy || !note.trim()}
+              onClick={() => {
+                onTweak(note)
+                setNote('')
+              }}
+            >
+              Tweak
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="add" onClick={() => void save()}>
+              Save
+            </button>
+            <button onClick={() => setEditing(null)}>Cancel</button>
+          </>
+        )}
+      </div>
+    </div>
   )
 }

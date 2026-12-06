@@ -317,6 +317,35 @@ export const migrations: Migration[] = [
     `
   },
   {
+    version: 18,
+    name: 'export queue',
+    // The export queue (V17): videos waiting to render, oldest first, one at a time. Any tool can
+    // ask (requested_by); renders from one request share a batch. spec and plan are JSON
+    // (RenderSpec, RenderPlan). A done row is a finished video attached to its track.
+    sql: `
+      CREATE TABLE export_queue (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch        TEXT NOT NULL,
+        track_id     INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        requested_by TEXT NOT NULL,
+        preset       TEXT NOT NULL,
+        spec         TEXT NOT NULL,
+        plan         TEXT NOT NULL,
+        status       TEXT NOT NULL DEFAULT 'queued'
+          CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+        frames_done  INTEGER NOT NULL DEFAULT 0,
+        output_path  TEXT,
+        bytes        INTEGER,
+        error        TEXT,
+        queued_at    TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+      );
+      CREATE INDEX export_queue_status ON export_queue (status, id);
+      CREATE INDEX export_queue_track ON export_queue (track_id);
+      CREATE INDEX export_queue_batch ON export_queue (batch);
+    `
+  },
+  {
     version: 20,
     name: 'check-ins',
     // Release Assistant check-ins (R8): one row per release and kind (baseline on release day,
@@ -333,6 +362,37 @@ export const migrations: Migration[] = [
         retrospective TEXT,
         saved_at      TEXT NOT NULL,
         PRIMARY KEY (release_id, kind)
+      );
+    `
+  },
+  {
+    version: 19,
+    name: 'drafts and step coaching',
+    // Release Assistant drafts (R5): text Claude writes on the step that first uses it, which the
+    // owner copies, edits, regenerates or tweaks. Release-wide kinds (the track description, the
+    // Spotify pitch) keep one set per release whichever step wrote them. Coaching is Claude's
+    // tailored Why and How for a step, written once when the step is first opened.
+    sql: `
+      CREATE TABLE drafts (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        release_id   INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+        step_id      TEXT NOT NULL,                 -- the playbook step it was written on
+        kind         TEXT NOT NULL,                 -- a playbook draft kind
+        option_index INTEGER NOT NULL DEFAULT 0,    -- 0 to 2 for kinds offered as 3 options
+        text         TEXT NOT NULL,
+        used         INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1)),
+        edited       INTEGER NOT NULL DEFAULT 0 CHECK (edited IN (0, 1)),
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+      );
+      CREATE INDEX drafts_release ON drafts (release_id, kind, step_id);
+      CREATE TABLE step_coaching (
+        release_id INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+        step_id    TEXT NOT NULL,
+        why        TEXT NOT NULL,
+        how        TEXT NOT NULL,
+        written_at TEXT NOT NULL,
+        PRIMARY KEY (release_id, step_id)
       );
     `
   },

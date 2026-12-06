@@ -1,0 +1,58 @@
+{
+  "note": "Export presets (V17), all H.264 MP4. Platform limits change: copy this file beside the database as export-presets.json and edit it, no rebuild needed. Bitrates in Mbps, lengths in seconds. A Short is capped at 60 s, so the Vertical master never runs longer.",
+  "presets": {
+    "youtube": {
+      "label": "YouTube",
+      "width": 3840,
+      "height": 2160,
+      "fps": 60,
+      "videoMbps": 60,
+      "minVideoMbps": 53,
+      "maxVideoMbps": 68,
+      "audioKbps": 384,
+      "layout": "wide",
+      "lengths": ["full"],
+      "variants": ["clean", "titled"],
+      "defaultMoment": "start"
+    },
+    "vertical": {
+      "label": "Vertical",
+      "width": 1080,
+      "height": 1920,
+      "fps": 60,
+      "videoMbps": 25,
+      "maxVideoMbps": 25,
+      "audioKbps": 320,
+      "layout": "vertical",
+      "lengths": ["full", 15, 30],
+      "variants": ["clean", "titled"],
+      "maxSeconds": 60,
+      "defaultMoment": "drop"
+    },
+    "square": {
+      "label": "Square",
+      "width": 1080,
+      "height": 1080,
+      "fps": 60,
+      "videoMbps": 16,
+      "audioKbps": 320,
+      "layout": "square",
+      "lengths": ["full", 15, 30],
+      "variants": ["clean", "titled"],
+      "defaultMoment": "drop"
+    },
+    "canvas": {
+      "label": "Spotify Canvas",
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "videoMbps": 12,
+      "audioKbps": null,
+      "layout": "vertical",
+      "lengths": ["loop"],
+      "variants": ["clean"],
+      "loop": { "bars": [4, 2], "minSeconds": 3, "maxSeconds": 8, "crossfadeSeconds": 0.5 },
+      "defaultMoment": "drop"
+    }
+  }
+}

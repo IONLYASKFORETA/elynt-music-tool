@@ -4,6 +4,7 @@ import type { FormatId } from '../../../shared/formats'
 import type { Track } from '../../../shared/track'
 import type { VisionSet, WorkingVision } from '../../../shared/visions'
 import { useTrackAnalysis } from './AnalysisStrip'
+import { ExportQueuePanel } from './ExportQueuePanel'
 import { HeardCheck } from './HeardCheck'
 import { MediaShelfPanel, useOwnMedia } from './MediaShelf'
 import { Preview } from './Preview'
@@ -183,6 +184,7 @@ export function VisualizerTrack({ track, onRenamed }: { track: Track; onRenamed:
       <ScenePanel vision={credited} trackId={track.id} format={format} media={media} onChange={edit} onApplyNote={applyNote} section={section} onSection={setSection} />
       <MediaShelfPanel media={media} actions={mediaActions} />
       <HistoryPanel visionKey={visionKey} history={history} section={section} />
+      <ExportQueuePanel track={track} sections={sections} />
     </>
   )
 }

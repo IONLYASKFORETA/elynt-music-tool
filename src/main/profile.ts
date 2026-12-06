@@ -36,6 +36,7 @@ interface ProfileRow {
   other_subgenres: string
   followers: string
   spotify_monthly_listeners: number | null
+  spotify_streams_28d: number | null
   budget_per_release: number | null
   distributor: string | null
   platforms: string
@@ -51,10 +52,10 @@ export function createProfileStore(db: SuiteDatabase, now: () => Date = () => ne
   const read = db.prepare('SELECT * FROM artist_profile WHERE id = 1')
   const upsert = db.prepare(`
     INSERT INTO artist_profile (
-      id, artist_name, links, main_subgenre, other_subgenres, followers, spotify_monthly_listeners,
+      id, artist_name, links, main_subgenre, other_subgenres, followers, spotify_monthly_listeners, spotify_streams_28d,
       budget_per_release, distributor, platforms, reference_artists, default_goal,
       voice, setup_check, past_releases, updated_at
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET
       artist_name = excluded.artist_name,
       links = excluded.links,
@@ -62,6 +63,7 @@ export function createProfileStore(db: SuiteDatabase, now: () => Date = () => ne
       other_subgenres = excluded.other_subgenres,
       followers = excluded.followers,
       spotify_monthly_listeners = excluded.spotify_monthly_listeners,
+      spotify_streams_28d = excluded.spotify_streams_28d,
       budget_per_release = excluded.budget_per_release,
       distributor = excluded.distributor,
       platforms = excluded.platforms,
@@ -89,6 +91,7 @@ export function createProfileStore(db: SuiteDatabase, now: () => Date = () => ne
         JSON.stringify(p.subgenres.others),
         JSON.stringify(p.audience.followers),
         p.audience.spotifyMonthlyListeners,
+        p.audience.spotifyStreamsLast28Days ?? null,
         p.budgetPerRelease,
         p.distributor,
         JSON.stringify(p.platforms),
@@ -142,10 +145,10 @@ export function normalizeProfile(input: ArtistProfile): ArtistProfile {
     artistName: text(input.artistName),
     links,
     subgenres: { main, others: others as SubgenreId[] },
-    audience: {
-      followers,
-      spotifyMonthlyListeners: count0(input.audience.spotifyMonthlyListeners, 'Spotify monthly listeners')
-    },
+    audience: withStreams(
+      { followers, spotifyMonthlyListeners: count0(input.audience.spotifyMonthlyListeners, 'Spotify monthly listeners') },
+      count0(input.audience.spotifyStreamsLast28Days, 'Spotify streams in the last 28 days')
+    ),
     budgetPerRelease: amount(input.budgetPerRelease),
     distributor: text(input.distributor),
     platforms,
@@ -238,7 +241,10 @@ function fromRow(row: ProfileRow): ArtistProfile {
       main: isSubgenreId(row.main_subgenre) ? row.main_subgenre : null,
       others: (JSON.parse(row.other_subgenres) as unknown[]).filter(isSubgenreId)
     },
-    audience: { followers: JSON.parse(row.followers), spotifyMonthlyListeners: row.spotify_monthly_listeners },
+    audience: withStreams(
+      { followers: JSON.parse(row.followers), spotifyMonthlyListeners: row.spotify_monthly_listeners },
+      row.spotify_streams_28d
+    ),
     budgetPerRelease: row.budget_per_release,
     distributor: row.distributor,
     platforms: (JSON.parse(row.platforms) as unknown[]).filter(isPlatformId),
@@ -249,6 +255,14 @@ function fromRow(row: ProfileRow): ArtistProfile {
     pastReleases: JSON.parse(row.past_releases),
     updatedAt: row.updated_at
   }
+}
+
+/** The 28-day stream count is optional: left out of the audience until it is filled in. */
+function withStreams(
+  audience: Omit<ArtistProfile['audience'], 'spotifyStreamsLast28Days'>,
+  streams: number | null
+): ArtistProfile['audience'] {
+  return streams === null ? audience : { ...audience, spotifyStreamsLast28Days: streams }
 }
 
 function isPlatformId(value: unknown): value is PlatformId {

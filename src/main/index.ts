@@ -29,6 +29,8 @@ import { createReleaseStore } from './releases'
 import { createDraftStore } from './drafts/store'
 import { DRAFT_KINDS, type DraftKind } from '../shared/playbook'
 import { createCheckInStore } from './check-ins'
+import { createReminderService } from './reminders'
+import { createAppTray } from './tray'
 import type { CheckInKind } from '../shared/check-in'
 import type { PresetLevel } from '../shared/vision-history'
 import { createPresetStore, createVisionHistoryStore } from './vision-history'
@@ -117,6 +119,18 @@ function start(): void {
   const mixSetup = createMixSetupStore(db, tracks)
   const releases = createReleaseStore(db, { tracks, profile })
   const checkIns = createCheckInStore(db, { profile })
+  // Reminders (R10): the app lives in the tray, so they arrive with the window closed.
+  // The benchmark run skips the tray so it can quit on its own.
+  let mainWindow: BrowserWindow | null = null
+  const openWindow = (): BrowserWindow => {
+    mainWindow = createWindow()
+    mainWindow.on('closed', () => {
+      mainWindow = null
+    })
+    return mainWindow
+  }
+  const tray = bench ? null : createAppTray({ window: () => mainWindow, createWindow: openWindow })
+  const reminders = createReminderService(db, { releases, profile, notify: (r) => tray?.notify(r) })
   // Keys stay in the Windows credential vault (ADR 0001). Every Claude and Gemini call is costed in api_usage.
   const keys = createApiKeys(createCredentialVault())
   const usage = createUsageLog(db)
@@ -660,19 +674,39 @@ function start(): void {
     return result.canceled ? [] : result.filePaths
   })
 
+  ipcMain.handle(channels.reminderSettings, () => reminders.settings())
+  ipcMain.handle(channels.saveReminderSettings, (_event, input: unknown) => reminders.saveSettings(input))
+  ipcMain.handle(channels.exportPlanCalendar, async (event, releaseId: number) => {
+    const { fileName, text } = reminders.calendar(Number(releaseId))
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const options: Electron.SaveDialogOptions = {
+      title: 'Export the plan to your calendar',
+      defaultPath: join(app.getPath('documents'), fileName),
+      filters: [{ name: 'Calendar (iCalendar)', extensions: ['ics'] }]
+    }
+    const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return null
+    writeFileSync(result.filePath, text, 'utf8')
+    return result.filePath
+  })
+  tray?.start(reminders)
+
   app.on('will-quit', () => {
+    tray?.stop()
     for (const { watcher } of projectWatchers.values()) watcher.close()
     helper.stop()
     clearInterval(backupTimer)
     db.close()
   })
 
-  createWindow()
+  openWindow()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) openWindow()
   })
 }
 
+// With the tray running, closing the window only hides it, so this fires only when quitting
+// or when the tray could not start (the benchmark run).
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })

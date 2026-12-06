@@ -395,5 +395,23 @@ export const migrations: Migration[] = [
         PRIMARY KEY (release_id, step_id)
       );
     `
+  },
+  {
+    version: 21,
+    name: 'reminders',
+    // The reminder service (R10). One row of settings (times are the owner's local HH:MM), and a
+    // log of the notifications already shown, by key, so a restart never shows one twice.
+    sql: `
+      CREATE TABLE reminder_settings (
+        id           INTEGER PRIMARY KEY CHECK (id = 1),
+        morning_time TEXT NOT NULL,
+        quiet_from   TEXT NOT NULL,
+        quiet_to     TEXT NOT NULL
+      );
+      CREATE TABLE reminders_sent (
+        key     TEXT PRIMARY KEY,
+        sent_at TEXT NOT NULL
+      );
+    `
   }
 ]

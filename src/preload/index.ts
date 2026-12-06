@@ -70,6 +70,11 @@ const api: ElyntApi = {
     edit: (draftId, text) => ipcRenderer.invoke(channels.editDraft, draftId, text),
     markUsed: (draftId) => ipcRenderer.invoke(channels.markDraftUsed, draftId)
   },
+  reminders: {
+    settings: () => ipcRenderer.invoke(channels.reminderSettings),
+    saveSettings: (settings) => ipcRenderer.invoke(channels.saveReminderSettings, settings),
+    exportCalendar: (releaseId) => ipcRenderer.invoke(channels.exportPlanCalendar, releaseId)
+  },
   checkIns: {
     list: (releaseId) => ipcRenderer.invoke(channels.listCheckIns, releaseId),
     save: (releaseId, kind, numbers) => ipcRenderer.invoke(channels.saveCheckIn, releaseId, kind, numbers)

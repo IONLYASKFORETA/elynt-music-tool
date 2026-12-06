@@ -18,6 +18,7 @@ import type { Cadence } from './release-plan'
 import type { StepAction } from './release-plan-actions'
 import type { Draft, StepDrafts } from './drafts'
 import type { DraftKind } from './playbook'
+import type { ReminderSettings } from './reminders'
 import type { SplitJob, Stem } from './stems'
 import type { SubjectImage, SubjectImageRequest, SubjectJob } from './subject-images'
 import type { Track } from './track'
@@ -103,6 +104,14 @@ export interface ElyntApi {
     edit(draftId: number, text: string): Promise<Draft>
     /** Marks a draft used, when the owner copies it. */
     markUsed(draftId: number): Promise<Draft>
+  }
+  /** Release Assistant reminders (R10): the tray's morning time and quiet hours, and the .ics export. */
+  reminders: {
+    settings(): Promise<ReminderSettings>
+    /** Saves the morning time and quiet hours (HH:MM). Rejects a time that isn't one. */
+    saveSettings(settings: ReminderSettings): Promise<ReminderSettings>
+    /** Opens a save dialog and writes the release plan as an .ics file. Resolves to its path, or null if cancelled. */
+    exportCalendar(releaseId: number): Promise<string | null>
   }
   /** Release Assistant check-ins: the release-day baseline, R+7 and R+28. */
   checkIns: {
@@ -311,6 +320,9 @@ export const channels = {
   tweakDraft: 'drafts:tweak',
   editDraft: 'drafts:edit',
   markDraftUsed: 'drafts:mark-used',
+  reminderSettings: 'reminders:settings',
+  saveReminderSettings: 'reminders:save-settings',
+  exportPlanCalendar: 'reminders:export-calendar',
   listCheckIns: 'check-ins:list',
   saveCheckIn: 'check-ins:save',
   getMixSetup: 'mix-setup:get',

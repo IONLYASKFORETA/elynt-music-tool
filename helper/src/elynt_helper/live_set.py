@@ -37,6 +37,8 @@ def read_live_set(path: str) -> dict[str, Any]:
     minor_version = root.get("MinorVersion") or UNKNOWN
     print(f"liveset.read: Creator={creator!r} MinorVersion={minor_version!r} path={path!r}", file=sys.stderr)
 
+    _mark_automated(root)
+
     tracks: list[dict[str, Any]] = []
     returns: list[dict[str, Any]] = []
     for element in _children(live_set, "Tracks"):
@@ -79,6 +81,22 @@ def _load(path: str) -> ET.Element:
         return ET.fromstring(data)
     except ET.ParseError as e:
         raise NotALiveSet(f"{path} is not valid XML: {e}") from e
+
+
+# Set on a parameter's element when an automation envelope (in the arrangement or in a clip) points at it.
+AUTOMATED_MARK = "elyntAutomated"
+
+
+def _mark_automated(root: ET.Element) -> None:
+    """Marks every parameter that has automation: envelopes name it by its AutomationTarget Id (PointeeId)."""
+    pointees = {p.get("Value") for p in root.iterfind(".//EnvelopeTarget/PointeeId")}
+    pointees.discard(None)
+    if not pointees:
+        return
+    for element in root.iter():
+        target = element.find("AutomationTarget")
+        if target is not None and target.get("Id") in pointees:
+            element.set(AUTOMATED_MARK, "true")
 
 
 def _children(element: ET.Element | None, path: str) -> list[ET.Element]:
@@ -144,17 +162,26 @@ def _parameter(element: ET.Element | None) -> dict[str, Any]:
     """An automatable value as {"value", "min", "max"}, each UNKNOWN when it isn't stored.
 
     On/off switches have no stored range, so theirs is false to true. Choosers (a filter type, a model) store
-    neither a range nor their option names, so those stay UNKNOWN.
+    neither a range nor their option names, so those stay UNKNOWN. A parameter with automation also has
+    "automated": True, and one mapped to a rack macro or a MIDI controller has "mapped": True: either way its
+    stored value isn't the whole story.
     """
     raw = _value(element, "Manual")
     flag = _bool(raw)
     if isinstance(flag, bool):
-        return {"value": flag, "min": False, "max": True}
-    return {
-        "value": _number(raw),
-        "min": _number(_value(element, "MidiControllerRange/Min")),
-        "max": _number(_value(element, "MidiControllerRange/Max")),
-    }
+        parameter: dict[str, Any] = {"value": flag, "min": False, "max": True}
+    else:
+        parameter = {
+            "value": _number(raw),
+            "min": _number(_value(element, "MidiControllerRange/Min")),
+            "max": _number(_value(element, "MidiControllerRange/Max")),
+        }
+    if element is not None and element.get(AUTOMATED_MARK) == "true":
+        parameter["automated"] = True
+    # KeyMidi holds a mapping: a rack macro (MIDI channel 16, the macro's index) or a MIDI controller.
+    if element is not None and element.find("KeyMidi") is not None:
+        parameter["mapped"] = True
+    return parameter
 
 
 def _routing(element: ET.Element | None, group_id: int | None = None) -> dict[str, Any]:

@@ -110,11 +110,36 @@ def test_live_11_native_parameters_have_values_and_ranges():
     assert eq["type"] == "Eq8" and eq["kind"] == "native" and eq["on"] is True
     assert eq["parameters"]["Bands.0/ParameterA/Freq"] == {"value": 75.7852936, "min": 10.0, "max": 22000.0}
     assert eq["parameters"]["Bands.1/ParameterA/Gain"] == {"value": -3.09917355, "min": -15.0, "max": 15.0}
-    assert eq["parameters"]["Bands.0/ParameterA/IsOn"] == {"value": False, "min": False, "max": True}
+    # Band 1 is switched by one of the rack's macros.
+    assert eq["parameters"]["Bands.0/ParameterA/IsOn"] == {"value": False, "min": False, "max": True, "mapped": True}
     assert glue["parameters"]["Ratio"] == {"value": 1.0, "min": 0.0, "max": 2.0}
     assert utility["type"] == "StereoGain"
     # Glue has a sidechain section, switched off and pointing nowhere.
     assert glue["sidechain"] == {"on": False, "target": "AudioIn/None", "display": "No Output", "kind": "none"}
+
+
+def test_parameters_on_a_rack_macro_are_marked_mapped():
+    # Nylon Concerto Guitar's Vibrato is on its rack's macro (KeyMidi, channel 16, macro 2 in the Set).
+    bass = track(read_set(PYABLETON_SET), "Bass")
+    guitar = next(d for d in bass["devices"][0]["branches"][0]["devices"] if d["name"] == "Nylon Concerto Guitar")
+    assert guitar["parameters"]["VibratoAmount"] == {"value": 0.5, "min": 0.0, "max": 0.921875, "mapped": True}
+
+
+def test_parameters_with_automation_are_marked_automated(tmp_path):
+    # The Live 12 fixture's Kick has its EQ Eight band 1 gain automated: an envelope points at its AutomationTarget.
+    xml = (FIXTURES / "live-12.als.xml").read_text()
+    xml = xml.replace("<Gain>", '<Gain><AutomationTarget Id="777" />', 1)
+    xml = xml.replace(
+        "</AudioTrack>",
+        '<AutomationEnvelopes><Envelopes><AutomationEnvelope Id="0"><EnvelopeTarget><PointeeId Value="777" />'
+        "</EnvelopeTarget></AutomationEnvelope></Envelopes></AutomationEnvelopes></AudioTrack>",
+        1,
+    )
+    als = tmp_path / "automated.als"
+    als.write_bytes(gzip.compress(xml.encode()))
+    eq = track(read_set(als), "Kick")["devices"][0]
+    assert eq["parameters"]["Bands.0/ParameterA/Gain"]["automated"] is True
+    assert "automated" not in eq["parameters"]["Bands.0/ParameterA/Freq"]
 
 
 def test_live_11_drum_rack_return_chains_are_read_too():

@@ -58,19 +58,28 @@ export interface MeasuredValue {
 
 /** Something a check found that needs a move. */
 export interface Finding {
-  /** Stable per problem, e.g. "headroom.peaks-too-hot", so re-runs can tell fixed from new. */
+  /** Stable per problem, e.g. "headroom.peaks-too-hot" or "do-nothing.compressor-idle:Pad › Compressor". */
   id: string
+  /**
+   * Which check: "headroom" (M4); "risky-settings" and "do-nothing" (M7, from the Live Set's settings: a reverb
+   * or widener on the bass, a huge EQ boost; a compressor that never engages, a filter left wide open).
+   */
   check: string
   step: StoneStep
-  /** Space cells (e.g. "sub-side"); empty for whole-mix checks like headroom. */
+  /** Space cells (e.g. "sub-side"); empty for whole-mix checks like headroom and for tidy-ups. */
   space: string[]
   liveTrack: string
   /** Live track › device, as far as the check can say. */
   where: string
+  /** The device the finding is about, as Live names it (settings findings). */
+  device?: string
   title: string
   detail: string
-  measured: MeasuredValue
-  target: Range
+  /** What the audio measured. Absent on a finding from settings alone. */
+  measured?: MeasuredValue
+  target?: Range
+  /** The device settings the finding cites (e.g. Threshold −6 dB, Gain 12 dB at 3000 Hz). */
+  values?: MeasuredValue[]
   confidence: Confidence
 }
 
@@ -104,7 +113,7 @@ export interface MixAnalyzeParams {
   mixdown: string
   references: string[]
   targets: { mixPeakDbtp: Range; sideMinusMidDb: Record<BandId, Range> }
-  /** The Live tracks' bounces, for the space map: file names inside bouncesFolder. */
+  /** The Live tracks' bounces, for the space map (M5) and the settings checks' peaks (M7): file names inside bouncesFolder. */
   stems: { file: string; liveTrack: string | null }[]
   sections?: { label: SectionLabel; start: number; end: number }[]
   /** Also run FFmpeg's ebur128 over the mixdown and report its numbers. */

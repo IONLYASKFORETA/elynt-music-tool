@@ -12,6 +12,10 @@ export interface LiveParameter {
   value: number | boolean | Unknown
   min: number | boolean | Unknown
   max: number | boolean | Unknown
+  /** Set when an automation envelope (arrangement or clip) moves it. */
+  automated?: true
+  /** Set when it is mapped to a rack macro or a MIDI controller. */
+  mapped?: true
 }
 
 export type RoutingKind = 'main' | 'group' | 'track' | 'external' | 'none' | Unknown

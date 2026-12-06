@@ -5,7 +5,7 @@ import type { Section, TrackAnalysis } from '../../shared/analysis'
 import { tapQuestions } from '../../shared/tap-questions'
 import { ClaudeError, createFakeClaudeClient, type ClaudeJsonRequest } from '../claude'
 import type { VisionPlan } from '../../shared/vision-plan'
-import { proposeVisions, remixVision, VISION_ATTEMPTS, type VisionAsk } from './propose'
+import { proposeVisions, remixVision, VISION_ATTEMPTS, type VisionAsk, type VisionMemory } from './propose'
 
 /** Claude replies recorded for a five-section track: intro, build, drop, breakdown, outro. */
 const recorded = (name: string): unknown => JSON.parse(readFileSync(join(import.meta.dirname, 'recorded', name), 'utf8'))
@@ -141,6 +141,65 @@ describe('what Claude is told', () => {
     expect(system).toContain('house style')
     expect(system).toContain('Light Pillar')
     expect(system).toContain('count (1 to 7')
+  })
+})
+
+describe('memory across tracks (V19)', () => {
+  const summary = (name: string, palette: string[], motifs: string[]) => ({ name, concept: `${name}, the concept`, palette, motifs, dropIntensity: 0.8 })
+  const memory = (over: Partial<VisionMemory> = {}): VisionMemory => ({
+    taste: "In the producer's own words (these take priority over anything learned):\nNever pink.\n\nLearned from their past picks, remixes and overrides:\n- Leans toward the motif \"halo\".",
+    earlier: [{ title: 'flip', vision: summary('Glass Oracle', ['#000000', '#7fd6ff', '#c0ffee'], ['oracle eye']) }],
+    series: null,
+    ...over
+  })
+
+  it('says nothing about memory for the first track, with no taste profile yet', async () => {
+    const claude = createFakeClaudeClient(recorded('three-visions.json') as object)
+    await proposeVisions({ claude }, ask({ memory: { taste: '', earlier: [], series: null } }))
+    const text = userText(claude.calls[0] as ClaudeJsonRequest)
+    expect(text).not.toContain('taste profile')
+    expect(text).not.toContain('Earlier tracks')
+  })
+
+  it('passes the taste profile word for word', async () => {
+    const claude = createFakeClaudeClient(recorded('three-visions.json') as object)
+    await proposeVisions({ claude }, ask({ memory: memory() }))
+    const text = userText(claude.calls[0] as ClaudeJsonRequest)
+    expect(text).toContain("The producer's taste profile")
+    expect(text).toContain('Never pink.')
+    expect(text).toContain('- Leans toward the motif "halo".')
+  })
+
+  it("passes earlier tracks' visions in brief, and asks not to repeat them", async () => {
+    const claude = createFakeClaudeClient(recorded('three-visions.json') as object)
+    await proposeVisions({ claude }, ask({ memory: memory() }))
+    const text = userText(claude.calls[0] as ClaudeJsonRequest)
+    expect(text).toContain('"flip": Glass Oracle (Glass Oracle, the concept). Palette #000000, #7fd6ff, #c0ffee. Motifs: oracle eye.')
+    expect(text).toMatch(/don't repeat/i)
+  })
+
+  it("passes a series' visions as the family look to share, instead of ones to avoid", async () => {
+    const claude = createFakeClaudeClient(recorded('three-visions.json') as object)
+    const family = [{ title: 'ANGEL EP part 1', vision: summary('Halo Engine', ['#050505', '#ff2e88', '#ffd400'], ['halo']) }]
+    await proposeVisions({ claude }, ask({ memory: memory({ earlier: [], series: { name: 'ANGEL EP', family } }) }))
+    const text = userText(claude.calls[0] as ClaudeJsonRequest)
+    expect(text).toContain('series "ANGEL EP"')
+    expect(text).toContain('"ANGEL EP part 1": Halo Engine')
+    expect(text).toMatch(/family look/)
+    expect(text).not.toMatch(/don't repeat/i)
+  })
+
+  it('tells a series track with no visions yet that it starts the family look', async () => {
+    const claude = createFakeClaudeClient(recorded('three-visions.json') as object)
+    await proposeVisions({ claude }, ask({ memory: memory({ series: { name: 'ANGEL EP', family: [] } }) }))
+    expect(userText(claude.calls[0] as ClaudeJsonRequest)).toContain('first track of the series "ANGEL EP"')
+  })
+
+  it('passes the taste profile to a remix too', async () => {
+    const claude = createFakeClaudeClient(recorded('remix-note.json') as object)
+    const plan = (recorded('three-visions.json') as { visions: VisionPlan[] }).visions[0]!
+    await remixVision({ claude }, { ...ask({ memory: memory() }), plan, note: 'colder' })
+    expect(userText(claude.calls[0] as ClaudeJsonRequest)).toContain('Never pink.')
   })
 })
 

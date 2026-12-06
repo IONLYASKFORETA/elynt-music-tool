@@ -9,6 +9,8 @@ export interface VisionStore {
   latestSet(trackId: number): VisionSet | null
   getSet(setId: number): VisionSet | null
   getWorking(trackId: number): WorkingVision | null
+  /** Every track's working vision, most recently saved first (V19 remembers them across tracks). */
+  workingVisions(): WorkingVision[]
   /** Replaces the track's working vision. Throws for a `from` that names no vision. */
   saveWorking(trackId: number, vision: unknown, from: WorkingVision['from']): WorkingVision
   /** Keeps a pick, remix or override (V11) for the taste profile. Throws for an unknown kind. */
@@ -78,6 +80,7 @@ export function createVisionStore(db: SuiteDatabase, now: () => Date = () => new
       from_index = excluded.from_index, updated_at = excluded.updated_at
   `)
   const working = db.prepare('SELECT * FROM track_vision WHERE track_id = ?')
+  const allWorking = db.prepare('SELECT * FROM track_vision ORDER BY updated_at DESC, track_id DESC')
   const insertChoice = db.prepare('INSERT INTO vision_choices (track_id, kind, choice, created_at) VALUES (?, ?, ?, ?)')
   const choiceById = db.prepare('SELECT * FROM vision_choices WHERE id = ?')
   const allChoices = db.prepare('SELECT * FROM vision_choices ORDER BY id')
@@ -110,6 +113,9 @@ export function createVisionStore(db: SuiteDatabase, now: () => Date = () => new
     getWorking(trackId) {
       const row = working.get(trackId) as unknown as WorkingRow | undefined
       return row ? toWorking(row) : null
+    },
+    workingVisions() {
+      return (allWorking.all() as unknown as WorkingRow[]).map(toWorking)
     },
     saveWorking(trackId, vision, from) {
       if (from) {

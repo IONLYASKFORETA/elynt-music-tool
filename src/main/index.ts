@@ -16,10 +16,14 @@ import { createBackups } from './backup'
 import { openSuiteDatabase } from './db/database'
 import { resolveHelperCommand } from './helper/command'
 import { createHelperSupervisor } from './helper/supervisor'
+import { createMixProjects } from './mix-project'
+import { watchMixProject, type MixProjectWatcher } from './mix-project-watcher'
 import { createMediaShelf } from './media-shelf'
 import { createMixSetupStore } from './mix-setup'
 import { createProfileStore } from './profile'
 import { createReleaseStore } from './releases'
+import type { PresetLevel } from '../shared/vision-history'
+import { createPresetStore, createVisionHistoryStore } from './vision-history'
 import { isKeyName } from '../shared/keys'
 import { ClaudeError, createClaudeClient, createUsageLog } from './claude'
 import { createGeminiTransport, createMoodListener } from './gemini'
@@ -29,10 +33,16 @@ import { CLIP_EXTENSIONS, IMAGE_EXTENSIONS } from '../shared/media'
 import { REFERENCE_EXTENSIONS, type MixSetup } from '../shared/mix-setup'
 import type { ArtistProfile } from '../shared/profile'
 import type { StartRelease } from '../shared/release'
+import { parseStepAction, type StepAction } from '../shared/release-plan-actions'
 import { createTrackStems, type StemSplitter } from './stems'
 import { createSubjectImages, type SubjectGenerator } from './subject-images'
 import { MEDIA_SCHEME, mediaPath, type SubjectImageRequest } from '../shared/subject-images'
 import { createTrackLibrary } from './tracks'
+import { askVisionNote } from './visualizer/vision-note'
+import type { VisionNoteRequest } from '../shared/vision-note'
+import { createVisionFlow } from './visions/flow'
+import { createVisionStore } from './visions/store'
+import type { VisionFlowRequest, WorkingVision } from '../shared/visions'
 import { loadSafeZones } from './safe-zones'
 
 const MIXDOWN_EXTENSIONS = ['wav', 'aif', 'aiff', 'flac', 'mp3']
@@ -174,6 +184,46 @@ function start(): void {
     const liveSet = await helper.call('liveset.read', { path: helper.toHelperPath(path) })
     // The helper answers with its own view of the path (WSL under WSL2); hand back the app's.
     return { ...liveSet, path }
+  })
+  // The project folder (M2): picked once per track; the newest .als is read with the Live Set reader,
+  // and a watcher reports a newer .als or new bounces so later tickets can re-run.
+  const mixProjects = createMixProjects({
+    db,
+    tracks,
+    // The helper answers with its own view of the path (WSL under WSL2); keep the app's.
+    readLiveSet: async (path) => ({ ...(await helper.call('liveset.read', { path: helper.toHelperPath(path) })), path })
+  })
+  const projectWatchers = new Map<number, { folder: string; watcher: MixProjectWatcher }>()
+  const watchProject = (trackId: number) => {
+    const folder = mixProjects.folderOf(trackId)
+    const current = projectWatchers.get(trackId)
+    if (current && current.folder === folder) return
+    current?.watcher.close()
+    projectWatchers.delete(trackId)
+    if (folder === null) return
+    const watcher = watchMixProject(folder, (changes) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channels.mixProjectChanged, { trackId, changes })
+    })
+    projectWatchers.set(trackId, { folder, watcher })
+  }
+  ipcMain.handle(channels.openMixProject, (_event, trackId: number) => {
+    watchProject(trackId)
+    return mixProjects.open(trackId)
+  })
+  ipcMain.handle(channels.pickMixProjectFolder, async (event, trackId: number) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const current = mixProjects.folderOf(trackId)
+    const options: Electron.OpenDialogOptions = {
+      title: "Pick this track's Ableton project folder",
+      properties: ['openDirectory'],
+      ...(current ? { defaultPath: current } : {})
+    }
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    const [folder] = result.filePaths
+    if (result.canceled || !folder) return null
+    mixProjects.setFolder(trackId, folder)
+    watchProject(trackId)
+    return mixProjects.open(trackId)
   })
   ipcMain.handle(channels.probeTrack, (_event, trackId: number) => {
     const track = tracks.get(trackId)
@@ -337,6 +387,41 @@ function start(): void {
     await keys.remove(keyName(name))
     return keys.status()
   })
+  ipcMain.handle(channels.askVisionNote, (_event, request: VisionNoteRequest) => askVisionNote(claude, request))
+  // The vision flow (V10): Claude writes three visions; each call is costed against the track.
+  // With ELYNT_RECORD_CLAUDE_DIR set, every raw reply is also saved there, to replay in tests.
+  const visionStore = createVisionStore(db)
+  const recordDir = process.env['ELYNT_RECORD_CLAUDE_DIR']
+  const visionFlow = createVisionFlow({
+    claude,
+    usage,
+    store: visionStore,
+    tracks,
+    analysis: (trackId) => analysisStore.get(trackId)?.analysis ?? null,
+    artistName: () => profile.get().artistName ?? '',
+    onReply: recordDir
+      ? (reply) => {
+          mkdirSync(recordDir, { recursive: true })
+          writeFileSync(join(recordDir, `visions-${Date.now()}.json`), JSON.stringify(reply, null, 1))
+        }
+      : undefined
+  })
+  ipcMain.handle(channels.latestVisions, (_event, trackId: number) => visionStore.latestSet(trackId))
+  ipcMain.handle(channels.generateVisions, async (_event, request: VisionFlowRequest) => {
+    const result = await visionFlow.run(request)
+    console.log(
+      `Visions for track ${request.trackId}: $${result.set.costUsd.toFixed(3)} in ${result.set.attempts} call(s); ` +
+        `Visualizer total for the track $${result.trackCostUsd.toFixed(3)}.`
+    )
+    return result
+  })
+  ipcMain.handle(channels.getWorkingVision, (_event, trackId: number) => visionStore.getWorking(trackId))
+  ipcMain.handle(channels.saveWorkingVision, (_event, trackId: number, vision: unknown, from: WorkingVision['from']) => {
+    if (!tracks.get(trackId)) throw new Error(`No track with id ${trackId}.`)
+    return visionStore.saveWorking(trackId, vision, from)
+  })
+  ipcMain.handle(channels.visionTrackCost, (_event, trackId: number) => usage.totalCostUsd({ tool: 'visualizer', trackId }))
+
   ipcMain.handle(channels.testAnthropicKey, async () => {
     try {
       await claude.text({ tool: 'suite', tier: 'fast', prompt: 'Reply with the word ok.', maxTokens: 64 })
@@ -447,6 +532,27 @@ function start(): void {
   ipcMain.handle(channels.startRelease, (_event, input: StartRelease) =>
     releases.start({ trackId: Number(input.trackId), releaseDay: String(input.releaseDay) })
   )
+  ipcMain.handle(channels.openReleaseToday, (_event, releaseId: number) => releases.openToday(Number(releaseId)))
+  ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) =>
+    releases.actOnStep(Number(releaseId), String(stepId), parseStepAction(action))
+  )
+  ipcMain.handle(channels.moveReleaseDay, (_event, releaseId: number, newDay: string) =>
+    releases.moveReleaseDay(Number(releaseId), String(newDay))
+  )
+
+  const visionHistory = createVisionHistoryStore(db)
+  const presets = createPresetStore(db)
+  ipcMain.handle(channels.currentVisionHistory, (_event, key: unknown) => visionHistory.current(String(key)))
+  ipcMain.handle(channels.recordVisionHistory, (_event, key: unknown, vision: unknown) => visionHistory.record(String(key), vision))
+  ipcMain.handle(channels.undoVision, (_event, key: unknown) => visionHistory.undo(String(key)))
+  ipcMain.handle(channels.redoVision, (_event, key: unknown) => visionHistory.redo(String(key)))
+  ipcMain.handle(channels.saveVisionSnapshot, (_event, key: unknown, name: unknown) => visionHistory.saveSnapshot(String(key), String(name)))
+  ipcMain.handle(channels.listVisionSnapshots, (_event, key: unknown) => visionHistory.listSnapshots(String(key)))
+  ipcMain.handle(channels.restoreVisionSnapshot, (_event, id: unknown) => visionHistory.restoreSnapshot(Number(id)))
+  ipcMain.handle(channels.deleteVisionSnapshot, (_event, id: unknown) => visionHistory.deleteSnapshot(Number(id)))
+  ipcMain.handle(channels.savePreset, (_event, level: PresetLevel, name: unknown, data: unknown) => presets.save(level, String(name), data))
+  ipcMain.handle(channels.listPresets, (_event, level?: PresetLevel) => presets.list(level))
+  ipcMain.handle(channels.deletePreset, (_event, id: unknown) => presets.delete(Number(id)))
 
   ipcMain.handle(channels.getMixSetup, (_event, trackId: number) => mixSetup.get(trackId))
   ipcMain.handle(channels.saveMixSetup, (_event, input: MixSetup) => mixSetup.save(input))
@@ -462,6 +568,7 @@ function start(): void {
   })
 
   app.on('will-quit', () => {
+    for (const { watcher } of projectWatchers.values()) watcher.close()
     helper.stop()
     clearInterval(backupTimer)
     db.close()

@@ -43,4 +43,8 @@ export interface StartRelease {
   trackId: number
   /** YYYY-MM-DD. */
   releaseDay: string
+  /** Per-release subgenre, budget and goal; left out or null uses the artist profile. */
+  overrides?: Partial<ReleaseOverrides>
+  /** The owner agreed to a compressed plan for a short-notice release day (under 21 days away). */
+  compress?: boolean
 }

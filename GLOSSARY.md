@@ -55,6 +55,12 @@ _Avoid_: confusing with a musical remix; a remix here only ever changes visuals.
 
 **Transition**: how one section's scene hands over to the next.
 
+**Scope**: what an editor control applies to: the whole video, one section, or one layer. Each scope has its own sliders and note box.
+
+**Note**: a few words the owner types in the editor at a scope ("make the drop angrier"), which Claude turns into a change set for that scope.
+
+**Change set**: the list of concrete edits to a vision that answers a note, checked against the layer library and applied as one undo step.
+
 **Format**: the shape a vision is laid out in: 16:9, 9:16 or 1:1. The owner edits once and every format re-flows from it, with optional tweaks kept per format.
 _Avoid_: "aspect" (say format); an export's size, rate and bitrate is its export format, which names the format it lays out in.
 
@@ -106,6 +112,10 @@ _Avoid_: "drop" (a drop is a section).
 **Release plan**: the dated list of steps the Release Assistant builds for one release, counting back from release day and running until the last check-in.
 
 **Playbook**: the fixed set of steps and timings that ships with the Release Assistant. A release plan is built from the playbook and then personalized.
+
+**Compressed plan**: the release plan for a release day under 21 days away. The Spotify pitch is lost, so its steps are left out, and steps already overdue are moved to the day the plan was built.
+
+**Posting cadence**: how many posts a week the plan asks for in each stretch (build-up R−14 to R−8, launch R−7 to R+7, after R+8 to R+28). The plan turns it into dated **posting days**; release day is always one.
 
 **Draft**: text the Release Assistant writes for the owner to post or send themselves, such as a caption, a pitch, or an email. The suite never posts or sends a draft on its own.
 

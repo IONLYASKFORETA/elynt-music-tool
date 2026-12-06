@@ -182,6 +182,11 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .live-set { margin-bottom: 32px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .live-set-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .live-set .hint { word-break: break-all; }
+.mix-project h3 { font-size: 14px; margin: 16px 0 6px; }
+.mix-project .warning { color: #ffb13d; border: 1px solid #ffb13d55; border-radius: 6px; padding: 8px 12px; }
+.mix-project .warning-text { color: #ffb13d; }
+.bounce-help dl { margin: 8px 0 0; font-size: 13px; }
+.bounce-help dd { color: var(--muted); margin: 2px 0 8px; }
 .tree { margin: 4px 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
 .tree summary { cursor: pointer; }
 .tree .muted { color: var(--muted); font-size: 12px; }
@@ -273,7 +278,34 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .scene-count { font-size: 12px; color: var(--muted); }
 .scene-palette { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; font-size: 13px; }
 .scene-swatch { display: inline-flex; align-items: center; gap: 2px; }
+.scope-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 10px; font-size: 13px; }
+.scope-slider input[type='range'] { accent-color: #3db8ff; vertical-align: middle; width: 110px; }
+.note-box { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: 1 1 320px; }
+.note-box textarea { flex: 1 1 220px; min-width: 180px; resize: vertical; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
+.note-summary { color: var(--muted); font-size: 12px; display: inline-flex; gap: 8px; align-items: center; }
+.note-error { color: #ff6b6b; font-size: 12px; }
 .scene-swatch input[type='color'] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+
+/* The vision flow (V10): brief, tap questions, and three visions with drop previews. */
+.vision-flow { margin-bottom: 20px; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; display: flex; flex-direction: column; gap: 14px; }
+.vision-flow h2 { margin: 0; }
+.vision-brief { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 13px; }
+.vision-brief textarea { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 10px; font: inherit; resize: vertical; }
+.vision-question { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.vision-question legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.ghost.picked { border-color: #3db8ff; box-shadow: inset 0 0 0 1px #3db8ff; }
+.vision-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.vision-head { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.vision-cost { margin-left: auto; color: var(--muted); font: 600 12px ui-monospace, monospace; }
+.vision-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.vision-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.vision-card.playing { border-color: #3db8ff; }
+.vision-card h3 { margin: 0; font-size: 16px; }
+.vision-concept { margin: 0; }
+.vision-palette { display: flex; gap: 4px; }
+.vision-swatch { width: 28px; height: 18px; border-radius: 3px; border: 1px solid var(--line); }
+.vision-detail { margin: 0; color: var(--muted); font-size: 13px; }
+.vision-detail strong { color: var(--text); font-weight: 600; margin-right: 4px; }
 .subject-options { display: flex; flex-direction: column; gap: 6px; flex-basis: 100%; }
 .subject-generate { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .subject-motif { width: 260px; }
@@ -327,6 +359,9 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .plan-stats strong { color: var(--text); }
 .plan-move-day { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .plan-lost { border: 1px solid #ff3d5a; background: #2a0b12; color: #ffd0d8; border-radius: 6px; padding: 10px 12px; margin: 8px 0; }
+.plan-warning { border: 1px solid #ffb347; background: #2a1d0b; color: #ffe2b8; border-radius: 6px; padding: 10px 12px; margin: 8px 0; }
+.plan-settings, .release-overrides { margin: 8px 0; }
+.plan-settings summary, .release-overrides summary { cursor: pointer; color: var(--muted); }
 .step-actions { grid-column: 2; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-top: 6px; }
 .step-done .step-title, .step-skipped .step-title { color: var(--muted); text-decoration: line-through; }
 .badge-status-done { color: #3dffb4; }
@@ -354,3 +389,14 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .history-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .history-list li { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+
+/* Check-in forms (R8) */
+.check-in { display: grid; gap: 12px; }
+.check-in-platform { border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; padding: 8px 12px 12px; display: grid; gap: 10px; }
+.check-in-platform legend { font-weight: 600; padding: 0 4px; }
+.check-in-field { display: grid; grid-template-columns: minmax(140px, 200px) 140px; gap: 4px 12px; align-items: center; }
+.check-in-where { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.check-in-results dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+.check-in-compare { border-collapse: collapse; font-size: 13px; }
+.check-in-compare th, .check-in-compare td { text-align: left; padding: 4px 12px 4px 0; }
+.check-in-compare .for-goal td:first-child { font-weight: 600; }

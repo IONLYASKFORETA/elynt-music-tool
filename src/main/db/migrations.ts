@@ -259,7 +259,85 @@ export const migrations: Migration[] = [
     `
   },
   {
+    version: 13,
+    name: 'visions',
+    // The vision flow (V10). vision_sets keeps every run: the brief, the tap questions and answers,
+    // and Claude's three checked visions (VisionPlan[] as JSON), with what the run cost.
+    // track_vision is the vision the scene editor shows and saves, as the renderer's Vision JSON;
+    // from_set/from_index say which of a set's visions it was built from (null: the default one).
+    sql: `
+      CREATE TABLE vision_sets (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        track_id   INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        brief      TEXT NOT NULL DEFAULT '',
+        questions  TEXT NOT NULL DEFAULT '[]',
+        answers    TEXT NOT NULL DEFAULT '{}',
+        visions    TEXT NOT NULL,
+        attempts   INTEGER NOT NULL,
+        cost_usd   REAL NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX vision_sets_track ON vision_sets (track_id);
+      CREATE TABLE track_vision (
+        track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+        vision     TEXT NOT NULL,
+        from_set   INTEGER REFERENCES vision_sets(id) ON DELETE SET NULL,
+        from_index INTEGER,
+        updated_at TEXT NOT NULL
+      );
+    `
+  },
+  {
     version: 14,
+    name: 'mix projects',
+    // The Mix & Master project folder (M2), picked once per track. The app reads the newest .als
+    // at its top and the bounces in its `Elynt Bounces` subfolder each time, so only the folder is kept.
+    sql: `
+      CREATE TABLE mix_projects (
+        track_id  INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+        folder    TEXT NOT NULL,
+        picked_at TEXT NOT NULL
+      );
+    `
+  },
+  {
+    version: 15,
+    name: 'release plan rules',
+    // Release Assistant plan rules (R2). planned_on is the day the plan was built, so the
+    // short-notice rule reads the same every time the plan is rebuilt. cadence is the owner's
+    // posting cadence as JSON, null for the default. hidden_steps lists, as JSON, the playbook
+    // steps the owner didn't qualify for; each joins the plan once the profile qualifies. Streams
+    // in the last 28 days gate Marquee and Showcase.
+    sql: `
+      ALTER TABLE releases ADD COLUMN planned_on TEXT;
+      ALTER TABLE releases ADD COLUMN hidden_steps TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE releases ADD COLUMN compressed INTEGER NOT NULL DEFAULT 0 CHECK (compressed IN (0, 1));
+      ALTER TABLE releases ADD COLUMN cadence TEXT;
+      ALTER TABLE artist_profile ADD COLUMN spotify_streams_28d INTEGER;
+    `
+  },
+  {
+    version: 20,
+    name: 'check-ins',
+    // Release Assistant check-ins (R8): one row per release and kind (baseline on release day,
+    // d7, d28). numbers holds what was typed in, every field nullable; derived holds save rate,
+    // streams per listener and follower gain as of the last save. proposals (R+7) and
+    // retrospective (R+28) are written by the check-in analyst (R9).
+    sql: `
+      CREATE TABLE check_ins (
+        release_id    INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
+        kind          TEXT NOT NULL CHECK (kind IN ('baseline', 'd7', 'd28')),
+        numbers       TEXT NOT NULL,
+        derived       TEXT NOT NULL,
+        proposals     TEXT,
+        retrospective TEXT,
+        saved_at      TEXT NOT NULL,
+        PRIMARY KEY (release_id, kind)
+      );
+    `
+  },
+  {
+    version: 21,
     name: 'reminders',
     // The reminder service (R10). One row of settings (times are the owner's local HH:MM), and a
     // log of the notifications already shown, by key, so a restart never shows one twice.

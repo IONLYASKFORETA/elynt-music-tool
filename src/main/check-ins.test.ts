@@ -27,7 +27,9 @@ afterEach(() => {
 function startRelease(title: string, releaseDay: string): number {
   const tracks = createTrackLibrary(db)
   const track = tracks.addFromMixdown(`D:\\Music\\${title}.wav`)
-  const releases = createReleaseStore(db, { tracks, profile, now: () => new Date('2026-11-16T12:00:00Z') })
+  // Each release is started six weeks before its release day, as the owner would.
+  const startedAt = new Date(Date.parse(`${releaseDay}T12:00:00Z`) - 42 * 86_400_000)
+  const releases = createReleaseStore(db, { tracks, profile, now: () => startedAt })
   return releases.start({ trackId: track.id, releaseDay }).release.id
 }
 

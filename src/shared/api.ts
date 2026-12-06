@@ -1,3 +1,4 @@
+import type { CheckIn, CheckInKind } from './check-in'
 import type { BenchConfig, BenchReport, FileCheck } from './bench'
 import type { SafeZones } from './formats'
 import type { ExportFormatId, ExportJob, ExportRequest, ExportResult } from './export'
@@ -86,6 +87,16 @@ export interface ElyntApi {
     actOnStep(releaseId: number, stepId: string, action: StepAction): Promise<ReleaseToday>
     /** Moves release day; every step shifts and done steps stay done. */
     moveReleaseDay(releaseId: number, newDay: string): Promise<ReleaseToday>
+  }
+  /** Release Assistant check-ins: the release-day baseline, R+7 and R+28. */
+  checkIns: {
+    /** A release's saved check-ins, in plan order. */
+    list(releaseId: number): Promise<CheckIn[]>
+    /**
+     * Saves a check-in form (blank fields are fine) and returns it with its derived numbers and
+     * comparison. Numbers may come as typed text ("1,200"). Follower counts and monthly listeners also update the artist profile.
+     */
+    save(releaseId: number, kind: CheckInKind, numbers: Record<string, number | string | null>): Promise<CheckIn>
   }
   /** Video export. The window renders frames; the main process owns FFmpeg and the file. */
   exports: {
@@ -253,6 +264,8 @@ export const channels = {
   openReleaseToday: 'releases:open-today',
   actOnPlanStep: 'releases:act-on-step',
   moveReleaseDay: 'releases:move-release-day',
+  listCheckIns: 'check-ins:list',
+  saveCheckIn: 'check-ins:save',
   getMixSetup: 'mix-setup:get',
   saveMixSetup: 'mix-setup:save',
   pickReferenceTracks: 'mix-setup:pick-reference-tracks',

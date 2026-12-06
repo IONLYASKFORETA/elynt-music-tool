@@ -62,6 +62,10 @@ const api: ElyntApi = {
     actOnStep: (releaseId, stepId, action) => ipcRenderer.invoke(channels.actOnPlanStep, releaseId, stepId, action),
     moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay)
   },
+  checkIns: {
+    list: (releaseId) => ipcRenderer.invoke(channels.listCheckIns, releaseId),
+    save: (releaseId, kind, numbers) => ipcRenderer.invoke(channels.saveCheckIn, releaseId, kind, numbers)
+  },
   exports: {
     chooseOutput: (trackTitle, format) => ipcRenderer.invoke(channels.chooseExportOutput, trackTitle, format),
     start: (request) => ipcRenderer.invoke(channels.startExport, request),

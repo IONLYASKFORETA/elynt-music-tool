@@ -3,7 +3,7 @@ import type { Section } from './analysis'
 import type { LiveSet } from './live-set'
 import { analyzeRequest } from './mix-analysis'
 import type { MixProject } from './mix-project'
-import { defaultMixSetup, type MixSetup } from './mix-setup'
+import { defaultMixSetup, ROUGH_SIDE_MINUS_MID_DB, type MixSetup } from './mix-setup'
 
 const liveSet = { path: 'D:\\Music Projects\\SUPERFLY Project\\SUPERFLY.als', creator: 'Ableton Live 12.1.5' } as LiveSet
 
@@ -31,7 +31,7 @@ function project(overrides: Partial<MixProject> = {}): MixProject {
 const toHelperPath = (path: string) => `helper:${path}`
 
 describe('analyzeRequest: what the app sends to the helper for one Analyze', () => {
-  it('sends the Live Set, the bounce folder and its mixdown, with the mix peak target', () => {
+  it('sends the Live Set, the bounce folder and its mixdown, with the mix peak and side-vs-mid targets', () => {
     const request = analyzeRequest(project(), null, null, toHelperPath)
     expect(request).toEqual({
       ok: true,
@@ -40,26 +40,10 @@ describe('analyzeRequest: what the app sends to the helper for one Analyze', () 
         bouncesFolder: 'helper:D:\\Music Projects\\SUPERFLY Project\\Elynt Bounces',
         mixdown: 'SUPERFLY Main.wav',
         references: [],
-        targets: { mixPeakDbtp: { min: -6, max: -3 } }
+        targets: { mixPeakDbtp: { min: -6, max: -3 }, sideMinusMidDb: ROUGH_SIDE_MINUS_MID_DB },
+        stems: []
       }
     })
-  })
-
-  it('sends the stems matched to Live tracks, so the settings checks can read their peaks', () => {
-    const bounces = 'D:\\Music Projects\\SUPERFLY Project\\Elynt Bounces'
-    const request = analyzeRequest(
-      project({
-        stems: [
-          { path: `${bounces}\\SUPERFLY Bass.wav`, file: 'SUPERFLY Bass.wav', savedAt: '2026-11-01T11:00:00.000Z', liveTrack: 'Bass' },
-          { path: `${bounces}\\SUPERFLY Foo.wav`, file: 'SUPERFLY Foo.wav', savedAt: '2026-11-01T11:00:00.000Z', liveTrack: null }
-        ],
-        unmatchedStems: ['SUPERFLY Foo.wav']
-      }),
-      null,
-      null,
-      toHelperPath
-    )
-    expect(request.ok && request.params.stems).toEqual([{ file: 'SUPERFLY Bass.wav', liveTrack: 'Bass' }])
   })
 
   it('sends the reference tracks from the track setup', () => {

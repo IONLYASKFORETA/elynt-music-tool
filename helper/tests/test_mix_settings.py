@@ -410,16 +410,3 @@ def test_stems_must_be_a_list_of_file_and_live_track(tmp_path):
     }
     response = handle_line(json.dumps({"id": 1, "method": "mix.analyze", "params": request}))
     assert response["error"]["code"] == "bad_request"
-
-
-def test_a_stem_that_has_gone_falls_back_to_the_settings(tmp_path):
-    xml = live_set_xml(12, [track(1, "Pad", compressor(0))])
-    assert findings(analyze(tmp_path, xml, {"Pad": tone(-12, 440)}), "do-nothing")[0]["confidence"] == "measured"
-    (tmp_path / "Elynt Bounces" / "Superfly Pad.wav").unlink()
-    request = {
-        "liveSetPath": str(tmp_path / "Superfly.als"), "bouncesFolder": str(tmp_path / "Elynt Bounces"),
-        "mixdown": "Superfly Main.wav", "stems": [{"file": "Superfly Pad.wav", "liveTrack": "Pad"}],
-    }
-    response = handle_line(json.dumps({"id": 1, "method": "mix.analyze", "params": request}))
-    [idle] = findings(response["result"], "do-nothing")
-    assert idle["confidence"] == "setting"

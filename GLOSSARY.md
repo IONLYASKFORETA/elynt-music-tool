@@ -95,6 +95,8 @@ _Avoid_: "mastering" for the mode (mastering is the craft; master mode is the to
 **Reference track**: a released song by another artist that the owner picks for a track, to compare the mix or master against.
 _Avoid_: "reference" alone when a visual reference is meant (see the Visualizer).
 
+**A/B player**: the Mix & Master Assistant's player that switches without a gap between the newest mixdown and a reference track, loudness-matched by their measured integrated LUFS (only the louder one is turned down), with jumps to the track's sections. A reference track has no section grid, so only its drop is known: marked by the owner, or detected from its loudness.
+
 **Subgenre**: the EDM style the owner tags a track with (e.g. house, dubstep, DnB). It sets default loudness and dynamics; tone is judged against reference tracks.
 _Avoid_: "genre" (always EDM here), "style".
 

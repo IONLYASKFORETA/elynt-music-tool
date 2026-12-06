@@ -15,11 +15,11 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Callable, Iterator
+from typing import Any, Iterator
 
 import numpy as np
 
-from .measure import BANDS, AudioReadError, db, load
+from .measure import BANDS, db
 
 # A stem's peak must stay this far under a compressor's threshold for it to count as never engaging.
 IDLE_MARGIN_DB = 1.0
@@ -66,31 +66,35 @@ def auto_filter_hz(cutoff: dict[str, Any]) -> float | None:
     return 440.0 * 2 ** ((value - 69) / 12)
 
 
+def stem_facts(audio: np.ndarray, rate: int) -> dict[str, float | None]:
+    """What the settings checks need from one stem, read while it is loaded for the space map."""
+    peak = db(float(np.max(np.abs(audio)))) if audio.size else None
+    return {"peakDbfs": peak, "lowSideDb": _low_side_db(audio, rate)}
+
+
 def settings_checks(
     live_set: dict[str, Any],
-    stem_audio: Callable[[str], tuple[np.ndarray, int] | None],
+    stems: dict[str, dict[str, float | None]],
     main_peak_dbfs: float | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Risky-setting and do-nothing findings over every Live track, and what was checked and fine.
 
-    stem_audio gives a Live track's stem (audio, rate) by its name, or None when there is no stem.
+    stems holds each bounced Live track's stem_facts by the Live track's name.
     main_peak_dbfs is the mixdown's sample peak, which stands in for the Main track's stem.
     """
-    checker = _Checker(live_set, stem_audio, main_peak_dbfs)
+    checker = _Checker(live_set, stems, main_peak_dbfs)
     for track in checker.every_track():
         checker.check_track(track)
     return checker.findings, checker.fine
 
 
 class _Checker:
-    def __init__(self, live_set: dict[str, Any], stem_audio, main_peak_dbfs: float | None) -> None:
+    def __init__(self, live_set: dict[str, Any], stems: dict[str, dict], main_peak_dbfs: float | None) -> None:
         self.live_set = live_set
-        self.stem_audio = stem_audio
+        self.stems = stems
         self.main_peak_dbfs = main_peak_dbfs
         self.findings: list[dict] = []
         self.fine: list[dict] = []
-        self._peaks: dict[str, float | None] = {}
-        self._low_side: dict[str, float | None] = {}
         self._ids: set[str] = set()
         tracks = [*(live_set.get("tracks") or []), *(live_set.get("returns") or [])]
         self.by_id = {t["id"]: t for t in tracks if isinstance(t.get("id"), int)}
@@ -108,21 +112,15 @@ class _Checker:
 
     def stem_peak(self, track: dict) -> float | None:
         """A Live track's stem sample peak in dBFS, or None without a stem."""
-        name = track["name"]
         if track.get("kind") == "main":
             return self.main_peak_dbfs
-        if name not in self._peaks:
-            stem = self.stem_audio(name)
-            self._peaks[name] = db(float(np.max(np.abs(stem[0])))) if stem is not None and stem[0].size else None
-        return self._peaks[name]
+        return (self.stems.get(track["name"]) or {}).get("peakDbfs")
 
     def low_side_db(self, track: dict) -> float | None:
         """Side energy against mid energy under 120 Hz in a Live track's stem, in dB. None without one."""
-        name = track["name"]
-        if name not in self._low_side:
-            stem = self.stem_audio(name) if track.get("kind") != "main" else None
-            self._low_side[name] = _low_side_db(*stem) if stem is not None else None
-        return self._low_side[name]
+        if track.get("kind") == "main":
+            return None
+        return (self.stems.get(track["name"]) or {}).get("lowSideDb")
 
     # --- one Live track ----------------------------------------------------------------------------
 
@@ -470,19 +468,3 @@ def _fmt(value: float) -> str:
 
 def _hz(hz: float) -> str:
     return f"{hz / 1000:.1f} kHz" if hz >= 1000 else f"{hz:.0f} Hz"
-
-
-def stem_loader(paths: dict[str, str]) -> Callable[[str], tuple[np.ndarray, int] | None]:
-    """Loads a Live track's stem once, on first use. A stem that can't be read counts as no stem."""
-    cache: dict[str, tuple[np.ndarray, int] | None] = {}
-
-    def get(live_track: str) -> tuple[np.ndarray, int] | None:
-        if live_track not in cache:
-            path = paths.get(live_track)
-            try:
-                cache[live_track] = load(path) if path else None
-            except AudioReadError:
-                cache[live_track] = None
-        return cache[live_track]
-
-    return get

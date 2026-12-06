@@ -45,6 +45,23 @@ describe('analyzeRequest: what the app sends to the helper for one Analyze', () 
     })
   })
 
+  it('sends the stems matched to Live tracks, so the settings checks can read their peaks', () => {
+    const bounces = 'D:\\Music Projects\\SUPERFLY Project\\Elynt Bounces'
+    const request = analyzeRequest(
+      project({
+        stems: [
+          { path: `${bounces}\\SUPERFLY Bass.wav`, file: 'SUPERFLY Bass.wav', savedAt: '2026-11-01T11:00:00.000Z', liveTrack: 'Bass' },
+          { path: `${bounces}\\SUPERFLY Foo.wav`, file: 'SUPERFLY Foo.wav', savedAt: '2026-11-01T11:00:00.000Z', liveTrack: null }
+        ],
+        unmatchedStems: ['SUPERFLY Foo.wav']
+      }),
+      null,
+      null,
+      toHelperPath
+    )
+    expect(request.ok && request.params.stems).toEqual([{ file: 'SUPERFLY Bass.wav', liveTrack: 'Bass' }])
+  })
+
   it('sends the reference tracks from the track setup', () => {
     const setup: MixSetup = {
       ...defaultMixSetup(7),

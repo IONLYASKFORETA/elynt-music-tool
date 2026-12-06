@@ -57,19 +57,28 @@ export interface MeasuredValue {
 
 /** Something a check found that needs a move. */
 export interface Finding {
-  /** Stable per problem, e.g. "headroom.peaks-too-hot", so re-runs can tell fixed from new. */
+  /** Stable per problem, e.g. "headroom.peaks-too-hot" or "do-nothing.compressor-idle:Pad › Compressor". */
   id: string
+  /**
+   * Which check: "headroom" (M4); "risky-settings" and "do-nothing" (M7, from the Live Set's settings: a reverb
+   * or widener on the bass, a huge EQ boost; a compressor that never engages, a filter left wide open).
+   */
   check: string
   step: StoneStep
-  /** Space cells (e.g. "sub-side"); empty for whole-mix checks like headroom. */
+  /** Space cells (e.g. "sub-side"); empty for whole-mix checks like headroom and for tidy-ups. */
   space: string[]
   liveTrack: string
   /** Live track › device, as far as the check can say. */
   where: string
+  /** The device the finding is about, as Live names it (settings findings). */
+  device?: string
   title: string
   detail: string
-  measured: MeasuredValue
-  target: Range
+  /** What the audio measured. Absent on a finding from settings alone. */
+  measured?: MeasuredValue
+  target?: Range
+  /** The device settings the finding cites (e.g. Threshold −6 dB, Gain 12 dB at 3000 Hz). */
+  values?: MeasuredValue[]
   confidence: Confidence
 }
 
@@ -102,6 +111,8 @@ export interface MixAnalyzeParams {
   references: string[]
   targets: { mixPeakDbtp: Range }
   sections?: { label: SectionLabel; start: number; end: number }[]
+  /** Stems matched to Live tracks (file names inside bouncesFolder). The settings checks (M7) read their peaks. */
+  stems?: { file: string; liveTrack: string }[]
   /** Also run FFmpeg's ebur128 over the mixdown and report its numbers. */
   crossCheck?: boolean
 }
@@ -134,6 +145,7 @@ export function analyzeRequest(
     return { ok: false, reason: 'No mixdown in Elynt Bounces yet. Bounce the Main track (or a file called "mixdown") into it.' }
   }
   const targets = mixTargets(setup ?? defaultMixSetup(project.trackId))
+  const stems = project.stems.flatMap((s) => (s.liveTrack ? [{ file: s.file, liveTrack: s.liveTrack }] : []))
   return {
     ok: true,
     params: {
@@ -142,6 +154,7 @@ export function analyzeRequest(
       mixdown: mixdown.file,
       references: targets.tone.kind === 'references' ? targets.tone.tracks.map((r) => toHelperPath(r.path)) : [],
       targets: { mixPeakDbtp: targets.mixPeakDbtp },
+      ...(stems.length > 0 ? { stems } : {}),
       ...(sections && sections.length > 0 ? { sections: sections.map(({ label, start, end }) => ({ label, start, end })) } : {})
     }
   }

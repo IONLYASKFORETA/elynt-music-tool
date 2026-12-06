@@ -8,7 +8,7 @@ import type { MixAnalyzeParams, MixAnalyzeResult } from './mix-analysis'
  */
 
 /** Bump together with PROTOCOL_VERSION in helper/src/elynt_helper/__init__.py. */
-export const HELPER_PROTOCOL_VERSION = 5
+export const HELPER_PROTOCOL_VERSION = 6
 
 export interface GpuInfo {
   available: boolean

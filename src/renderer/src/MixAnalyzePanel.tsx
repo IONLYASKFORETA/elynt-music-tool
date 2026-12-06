@@ -22,7 +22,7 @@ function measuredText(m: MeasuredValue): string {
 
 /**
  * Analyze (M4): one button that measures the newest mixdown and runs the checks, then a plain list of
- * findings and what was checked and fine. Headroom is the first check; later tickets add the rest.
+ * findings and what was checked and fine: headroom, and the Live Set settings checks (M7).
  */
 export function MixAnalyzePanel({ project }: { project: MixProject }) {
   const [run, setRun] = useState<MixRun | null>(null)
@@ -89,14 +89,21 @@ export function MixAnalyzePanel({ project }: { project: MixProject }) {
   )
 }
 
+function settingText(v: MeasuredValue): string {
+  return `${v.label} ${Number.isInteger(v.value) ? v.value : number(v.value)}${v.unit ? ` ${v.unit}` : ''}`
+}
+
 function FindingItem({ finding }: { finding: Finding }) {
+  const parts = [finding.step, finding.where]
+  if (finding.measured) parts.push(measuredText(finding.measured))
+  if (finding.measured && finding.target) {
+    parts.push(`target ${number(finding.target.min)} to ${number(finding.target.max)} ${finding.measured.unit}`)
+  }
+  if (finding.values?.length) parts.push(finding.values.map(settingText).join(', '))
   return (
     <li>
       <strong>{finding.title}</strong> <span className="confidence">{CONFIDENCE[finding.confidence]}</span>
-      <div className="hint">
-        {finding.step} · {finding.where} · {measuredText(finding.measured)} · target {number(finding.target.min)} to{' '}
-        {number(finding.target.max)} {finding.measured.unit}
-      </div>
+      <div className="hint">{parts.join(' · ')}</div>
       <div>{finding.detail}</div>
     </li>
   )

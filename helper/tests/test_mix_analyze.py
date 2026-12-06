@@ -227,6 +227,11 @@ def test_the_answer_says_which_live_set_it_read_and_how_long_measuring_took(tmp_
 # --- the headroom check: planted problems -----------------------------------------------------------
 
 
+def headroom_findings(result: dict) -> list[dict]:
+    """The fixture Set has settings findings of its own (M7: Bass sends to a reverb); these tests are about headroom."""
+    return [f for f in result["findings"] if f["check"] == "headroom"]
+
+
 def finding(result: dict, finding_id: str) -> dict | None:
     return next((f for f in result["findings"] if f["id"] == finding_id), None)
 
@@ -246,7 +251,7 @@ def test_a_mix_with_no_headroom_gets_the_headroom_finding(tmp_path):
 
 def test_a_clean_mix_gets_no_finding_and_is_listed_as_checked_and_fine(tmp_path):
     result = analyze_mix(tmp_path, stereo(sine(-4.5, 10, 997)))
-    assert result["findings"] == []
+    assert headroom_findings(result) == []
     fine = next(f for f in result["fine"] if f["id"] == "headroom.peaks")
     assert fine["measured"]["value"] == pytest.approx(-4.5, abs=0.3)
     assert fine["target"] == {"min": -6, "max": -3}
@@ -283,7 +288,7 @@ def test_a_limiter_on_the_main_track_that_reaches_its_ceiling_is_a_finding(tmp_p
 
 def test_a_limiter_on_the_main_track_that_never_reaches_its_ceiling_is_checked_and_fine(tmp_path):
     result = analyze_mix(tmp_path, stereo(sine(-4.5, 10, 997)), limiter_on_main=True)
-    assert result["findings"] == []
+    assert headroom_findings(result) == []
     assert any(f["id"] == "headroom.main-limiter" for f in result["fine"])
 
 
@@ -313,7 +318,7 @@ def test_a_limiter_switched_off_on_main_is_checked_and_fine(tmp_path):
     als.write_bytes(gzip.compress(xml.encode()))
     folder = bounce(tmp_path, "Superfly Main.wav", stereo(sine(-4.5, 4, 997)))
     result = analyze({"liveSetPath": str(als), "bouncesFolder": str(folder), "mixdown": "Superfly Main.wav"})
-    assert result["findings"] == []
+    assert headroom_findings(result) == []
     assert any(f["id"] == "headroom.main-limiter" for f in result["fine"])
 
 

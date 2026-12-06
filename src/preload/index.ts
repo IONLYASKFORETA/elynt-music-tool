@@ -63,6 +63,13 @@ const api: ElyntApi = {
     actOnStep: (releaseId, stepId, action) => ipcRenderer.invoke(channels.actOnPlanStep, releaseId, stepId, action),
     moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay)
   },
+  drafts: {
+    openStep: (releaseId, stepId) => ipcRenderer.invoke(channels.openStepDrafts, releaseId, stepId),
+    regenerate: (releaseId, stepId, kind) => ipcRenderer.invoke(channels.regenerateDraft, releaseId, stepId, kind),
+    tweak: (releaseId, stepId, draftId, note) => ipcRenderer.invoke(channels.tweakDraft, releaseId, stepId, draftId, note),
+    edit: (draftId, text) => ipcRenderer.invoke(channels.editDraft, draftId, text),
+    markUsed: (draftId) => ipcRenderer.invoke(channels.markDraftUsed, draftId)
+  },
   checkIns: {
     list: (releaseId) => ipcRenderer.invoke(channels.listCheckIns, releaseId),
     save: (releaseId, kind, numbers) => ipcRenderer.invoke(channels.saveCheckIn, releaseId, kind, numbers)

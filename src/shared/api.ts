@@ -16,6 +16,8 @@ import type { ArtistProfile } from './profile'
 import type { Release, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
 import type { Cadence } from './release-plan'
 import type { StepAction } from './release-plan-actions'
+import type { Draft, StepDrafts } from './drafts'
+import type { DraftKind } from './playbook'
 import type { SplitJob, Stem } from './stems'
 import type { SubjectImage, SubjectImageRequest, SubjectJob } from './subject-images'
 import type { Track } from './track'
@@ -90,6 +92,18 @@ export interface ElyntApi {
     actOnStep(releaseId: number, stepId: string, action: StepAction): Promise<ReleaseToday>
     /** Moves release day; every step shifts and done steps stay done. */
     moveReleaseDay(releaseId: number, newDay: string): Promise<ReleaseToday>
+  }
+  /** Release Assistant drafts (R5): written by Claude on the step that uses them, when it is first opened. */
+  drafts: {
+    /** A step's drafts and tailored coaching, writing any that are missing. Offline, `problem` says so. */
+    openStep(releaseId: number, stepId: string): Promise<StepDrafts>
+    regenerate(releaseId: number, stepId: string, kind: DraftKind): Promise<StepDrafts>
+    /** Rewrites one draft following a note such as "shorter" or "more hype". */
+    tweak(releaseId: number, stepId: string, draftId: number, note: string): Promise<StepDrafts>
+    /** Saves the owner's own text; the rule check's breaks come back as warnings. */
+    edit(draftId: number, text: string): Promise<Draft>
+    /** Marks a draft used, when the owner copies it. */
+    markUsed(draftId: number): Promise<Draft>
   }
   /** Release Assistant check-ins: the release-day baseline, R+7 and R+28. */
   checkIns: {
@@ -299,6 +313,11 @@ export const channels = {
   openReleaseToday: 'releases:open-today',
   actOnPlanStep: 'releases:act-on-step',
   moveReleaseDay: 'releases:move-release-day',
+  openStepDrafts: 'drafts:open-step',
+  regenerateDraft: 'drafts:regenerate',
+  tweakDraft: 'drafts:tweak',
+  editDraft: 'drafts:edit',
+  markDraftUsed: 'drafts:mark-used',
   listCheckIns: 'check-ins:list',
   saveCheckIn: 'check-ins:save',
   getMixSetup: 'mix-setup:get',

@@ -26,6 +26,8 @@ import { createMediaShelf } from './media-shelf'
 import { createMixSetupStore } from './mix-setup'
 import { createProfileStore } from './profile'
 import { createReleaseStore } from './releases'
+import { createDraftStore } from './drafts/store'
+import { DRAFT_KINDS, type DraftKind } from '../shared/playbook'
 import { createCheckInStore } from './check-ins'
 import type { CheckInKind } from '../shared/check-in'
 import type { PresetLevel } from '../shared/vision-history'
@@ -611,6 +613,37 @@ function start(): void {
   ipcMain.handle(channels.saveCheckIn, (_event, releaseId: number, kind: CheckInKind, numbers: unknown) =>
     checkIns.save(Number(releaseId), kind, typeof numbers === 'object' && numbers !== null ? (numbers as Record<string, unknown>) : {})
   )
+
+  // Drafts (R5): written through the shared Claude client when a step is first opened, costed
+  // against the release. With ELYNT_RECORD_CLAUDE_DIR set, every raw reply is saved to replay in tests.
+  const draftRecordDir = process.env['ELYNT_RECORD_CLAUDE_DIR']
+  const drafts = createDraftStore(db, {
+    claude,
+    releases,
+    profile,
+    analysis: (trackId) => analysisStore.get(trackId)?.analysis ?? null,
+    onReply: draftRecordDir
+      ? (kind, reply) => {
+          mkdirSync(draftRecordDir, { recursive: true })
+          writeFileSync(join(draftRecordDir, `draft-${kind}-${Date.now()}.json`), JSON.stringify(reply, null, 1))
+        }
+      : undefined
+  })
+  const draftKind = (kind: unknown): DraftKind => {
+    if (!DRAFT_KINDS.includes(kind as DraftKind)) throw new Error(`Unknown draft kind: ${String(kind)}`)
+    return kind as DraftKind
+  }
+  ipcMain.handle(channels.openStepDrafts, (_event, releaseId: unknown, stepId: unknown) =>
+    drafts.openStep(Number(releaseId), String(stepId))
+  )
+  ipcMain.handle(channels.regenerateDraft, (_event, releaseId: unknown, stepId: unknown, kind: unknown) =>
+    drafts.regenerate(Number(releaseId), String(stepId), draftKind(kind))
+  )
+  ipcMain.handle(channels.tweakDraft, (_event, releaseId: unknown, stepId: unknown, draftId: unknown, note: unknown) =>
+    drafts.tweak(Number(releaseId), String(stepId), Number(draftId), String(note ?? ''))
+  )
+  ipcMain.handle(channels.editDraft, (_event, draftId: unknown, text: unknown) => drafts.edit(Number(draftId), String(text ?? '')))
+  ipcMain.handle(channels.markDraftUsed, (_event, draftId: unknown) => drafts.markUsed(Number(draftId)))
 
   const visionHistory = createVisionHistoryStore(db)
   const presets = createPresetStore(db)

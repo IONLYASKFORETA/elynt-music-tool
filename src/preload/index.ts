@@ -71,6 +71,11 @@ const api: ElyntApi = {
     edit: (draftId, text) => ipcRenderer.invoke(channels.editDraft, draftId, text),
     markUsed: (draftId) => ipcRenderer.invoke(channels.markDraftUsed, draftId)
   },
+  reminders: {
+    settings: () => ipcRenderer.invoke(channels.reminderSettings),
+    saveSettings: (settings) => ipcRenderer.invoke(channels.saveReminderSettings, settings),
+    exportCalendar: (releaseId) => ipcRenderer.invoke(channels.exportPlanCalendar, releaseId)
+  },
   checkIns: {
     list: (releaseId) => ipcRenderer.invoke(channels.listCheckIns, releaseId),
     save: (releaseId, kind, numbers) => ipcRenderer.invoke(channels.saveCheckIn, releaseId, kind, numbers)
@@ -160,7 +165,10 @@ const api: ElyntApi = {
     generate: (request) => ipcRenderer.invoke(channels.generateVisions, request),
     getWorking: (trackId) => ipcRenderer.invoke(channels.getWorkingVision, trackId),
     saveWorking: (trackId, vision, from) => ipcRenderer.invoke(channels.saveWorkingVision, trackId, vision, from),
-    trackCost: (trackId) => ipcRenderer.invoke(channels.visionTrackCost, trackId)
+    trackCost: (trackId) => ipcRenderer.invoke(channels.visionTrackCost, trackId),
+    remix: (request) => ipcRenderer.invoke(channels.remixVision, request),
+    recordChoice: (trackId, choice) => ipcRenderer.invoke(channels.recordVisionChoice, trackId, choice),
+    choices: (trackId) => ipcRenderer.invoke(channels.listVisionChoices, trackId)
   },
   helper: {
     status: () => ipcRenderer.invoke(channels.helperStatus),

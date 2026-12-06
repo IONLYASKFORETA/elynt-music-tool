@@ -116,6 +116,31 @@ describe('running the vision flow', () => {
     expect(set.answers).toEqual({ 'drop-mood': 'dark' })
   })
 
+  it('remixes a picked vision by a note into a fresh valid vision, recorded for the taste profile', async () => {
+    replies = [recorded('three-visions.json'), recorded('remix-note.json')]
+    const { set } = await flow().run({ trackId, brief: 'Mecha angels.', answers: {} })
+    const picked = set.visions[0]!
+    const { plan, trackCostUsd } = await flow().remix({ trackId, setId: set.id, plan: picked, note: 'colder, more chrome' })
+
+    expect(plan.name).toBe('Cold Seraph')
+    expect(plan.sections).toHaveLength(5)
+    expect(trackCostUsd).toBeCloseTo(0.4, 6)
+    const [recordedChoice] = createVisionStore(db).choices(trackId)
+    expect(recordedChoice!.choice).toMatchObject({
+      kind: 'remix-note',
+      setId: set.id,
+      note: 'colder, more chrome',
+      before: { name: 'Chrome Seraph' },
+      after: { name: 'Cold Seraph', palette: ['#02040a', '#dfe8ff', '#7fd6ff', '#9aa4b8'] }
+    })
+  })
+
+  it('refuses to remix from a set that belongs to another track', async () => {
+    replies = [recorded('three-visions.json')]
+    const { set } = await flow().run({ trackId, brief: '', answers: {} })
+    await expect(flow().remix({ trackId: trackId + 1, setId: set.id, plan: set.visions[0]!, note: 'x' })).rejects.toThrow()
+  })
+
   it('refuses a track that has no analysis yet', async () => {
     await expect(flow(null).run({ trackId, brief: '', answers: {} })).rejects.toThrow(/analys/)
   })

@@ -18,12 +18,14 @@ import type { Cadence } from './release-plan'
 import type { StepAction } from './release-plan-actions'
 import type { Draft, StepDrafts } from './drafts'
 import type { DraftKind } from './playbook'
+import type { ReminderSettings } from './reminders'
 import type { SplitJob, Stem } from './stems'
 import type { SubjectImage, SubjectImageRequest, SubjectJob } from './subject-images'
 import type { Track } from './track'
 import type { VisionNoteRequest, VisionNoteResult } from './vision-note'
 import type { HistoryState, Preset, PresetLevel, Snapshot, VisionKey } from './vision-history'
-import type { VisionFlowRequest, VisionFlowResult, VisionSet, WorkingVision } from './visions'
+import type { RecordedChoice, VisionChoice } from './vision-choices'
+import type { VisionFlowRequest, VisionFlowResult, VisionRemixRequest, VisionRemixResult, VisionSet, WorkingVision } from './visions'
 
 /** What the preload script exposes to the UI as `window.elynt`. */
 export interface ElyntApi {
@@ -105,6 +107,14 @@ export interface ElyntApi {
     edit(draftId: number, text: string): Promise<Draft>
     /** Marks a draft used, when the owner copies it. Ticking a step marks its drafts used too. */
     markUsed(draftId: number): Promise<Draft>
+  }
+  /** Release Assistant reminders (R10): the tray's morning time and quiet hours, and the .ics export. */
+  reminders: {
+    settings(): Promise<ReminderSettings>
+    /** Saves the morning time and quiet hours (HH:MM). Rejects a time that isn't one. */
+    saveSettings(settings: ReminderSettings): Promise<ReminderSettings>
+    /** Opens a save dialog and writes the release plan as an .ics file. Resolves to its path, or null if cancelled. */
+    exportCalendar(releaseId: number): Promise<string | null>
   }
   /** Release Assistant check-ins: the release-day baseline, R+7 and R+28. */
   checkIns: {
@@ -218,6 +228,12 @@ export interface ElyntApi {
     saveWorking(trackId: number, vision: unknown, from: WorkingVision['from']): Promise<WorkingVision>
     /** Everything the Visualizer has spent on Claude and Gemini calls for this track, in US dollars. */
     trackCost(trackId: number): Promise<number>
+    /** A remix by note (V11): a fresh take on the picked vision from Claude. Recorded for the taste profile. */
+    remix(request: VisionRemixRequest): Promise<VisionRemixResult>
+    /** Keeps a pick, borrow or override (V11) for the taste profile (V19). */
+    recordChoice(trackId: number, choice: VisionChoice): Promise<RecordedChoice>
+    /** Every recorded choice, oldest first; one track's when given. */
+    choices(trackId?: number): Promise<RecordedChoice[]>
   }
   /**
    * Subject images (V9): options for a track's Subject layers, made ahead of time by the helper's
@@ -314,6 +330,9 @@ export const channels = {
   tweakDraft: 'drafts:tweak',
   editDraft: 'drafts:edit',
   markDraftUsed: 'drafts:mark-used',
+  reminderSettings: 'reminders:settings',
+  saveReminderSettings: 'reminders:save-settings',
+  exportPlanCalendar: 'reminders:export-calendar',
   listCheckIns: 'check-ins:list',
   saveCheckIn: 'check-ins:save',
   getMixSetup: 'mix-setup:get',
@@ -333,6 +352,9 @@ export const channels = {
   getWorkingVision: 'visions:get-working',
   saveWorkingVision: 'visions:save-working',
   visionTrackCost: 'visions:track-cost',
+  remixVision: 'visions:remix',
+  recordVisionChoice: 'visions:record-choice',
+  listVisionChoices: 'visions:choices',
   helperStatus: 'helper:status',
   helperStatusChanged: 'helper:status-changed',
   probeTrack: 'helper:probe-track',

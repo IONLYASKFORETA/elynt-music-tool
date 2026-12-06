@@ -83,3 +83,26 @@ describe('the working vision', () => {
     expect(() => store.saveWorking(trackId, { sections: [] }, { setId: saved.id, index: 3 })).toThrow(/vision 4/)
   })
 })
+
+describe('choices recorded for the taste profile', () => {
+  const summary = (name: string) => ({ name, concept: '', palette: ['#000000', '#111111', '#222222'], motifs: ['wings'], dropIntensity: 0.5 })
+
+  it('keeps picks, remixes and overrides in the order they were made, per track or for all', () => {
+    const saved = store.saveSet(set())
+    const pick = { kind: 'pick' as const, setId: saved.id, index: 1, picked: summary('B'), passedOver: [summary('A'), summary('C')] }
+    const override = { kind: 'override' as const, setId: saved.id, field: 'dropIntensity' as const, planValue: 0.5, value: 0.9, vision: summary('B') }
+    store.recordChoice(trackId, pick)
+    store.recordChoice(trackId, override)
+
+    const all = store.choices()
+    expect(all.map((c) => c.choice)).toEqual([pick, override])
+    expect(all[0]).toMatchObject({ trackId })
+    expect(all[0]!.createdAt < all[1]!.createdAt).toBe(true)
+    expect(store.choices(trackId + 1)).toEqual([])
+    expect(store.choices(trackId)).toEqual(all)
+  })
+
+  it('refuses a choice kind the taste profile would not understand', () => {
+    expect(() => store.recordChoice(trackId, { kind: 'shrug' } as never)).toThrow(/shrug/)
+  })
+})

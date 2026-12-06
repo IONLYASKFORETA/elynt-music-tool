@@ -25,6 +25,16 @@ export interface ReleaseOverrides {
   goal: GoalId | null
 }
 
+/** The running API cost of one release (drafts, coaching, check-ins), from `api_usage`. Shown in Settings. */
+export interface ReleaseCost {
+  releaseId: number
+  trackTitle: string
+  /** YYYY-MM-DD. */
+  releaseDay: string
+  status: Release['status']
+  costUsd: number
+}
+
 export interface ReleaseWithPlan {
   release: Release
   plan: ReleasePlan

@@ -13,6 +13,7 @@ import {
   visionsSchema,
   type VisionPlan
 } from '../../shared/vision-plan'
+import type { VisionSummary } from '../../shared/vision-choices'
 import { ClaudeError, MESSAGES, type ClaudeClient } from '../claude'
 
 /** Everything Claude writes the visions from (Vision flow steps 2 to 6). Claude can't hear the track. */
@@ -27,6 +28,28 @@ export interface VisionAsk {
   /** The tap questions that were asked, and the owner's answers (skipped ones left out). */
   questions: TapQuestion[]
   answers: TapAnswers
+  /** Memory across tracks (V19): left out, Claude writes as if this were the first track. */
+  memory?: VisionMemory
+}
+
+/** An earlier track's vision, in brief. */
+export interface RememberedVision {
+  title: string
+  vision: VisionSummary
+}
+
+/**
+ * Memory across tracks (V19): the taste profile, and the visions of other tracks. Visions of
+ * tracks outside the track's series are ones not to repeat; a series' visions are the family
+ * look to share.
+ */
+export interface VisionMemory {
+  /** The taste profile in plain words (describeTaste), '' when there is nothing yet. */
+  taste: string
+  /** Visions of earlier tracks not in this track's series, newest first. */
+  earlier: RememberedVision[]
+  /** The track's series and its other tracks' visions, or null when it is in none. */
+  series: { name: string; family: RememberedVision[] } | null
 }
 
 export interface ProposeDeps {
@@ -174,5 +197,31 @@ Mood read from the audio: ${mood}.${detail}
 
 ${brief}
 
-${answers.length ? `The producer's answers:\n${answers.map((x) => `- ${x}`).join('\n')}` : 'No answers to tap questions.'}`
+${answers.length ? `The producer's answers:\n${answers.map((x) => `- ${x}`).join('\n')}` : 'No answers to tap questions.'}${memoryContext(ask.memory)}`
+}
+
+const brief = ({ title, vision: v }: RememberedVision) =>
+  `- "${title}": ${v.name} (${v.concept}). Palette ${v.palette.join(', ')}. Motifs: ${v.motifs.length ? v.motifs.join(', ') : 'none'}. Drop intensity ${v.dropIntensity.toFixed(1)}.`
+
+/** The taste profile and the other tracks' visions, as Claude reads them; '' when there is none. */
+function memoryContext(memory: VisionMemory | undefined): string {
+  if (!memory) return ''
+  const parts: string[] = []
+  if (memory.taste.trim()) {
+    parts.push(`The producer's taste profile, learned across their tracks and edited by them. Lean into it, but the brief and answers for this track come first:\n${memory.taste.trim()}`)
+  }
+  if (memory.series) {
+    const { name, family } = memory.series
+    parts.push(
+      family.length
+        ? `This track is in the series "${name}". Its other tracks' visions:\n${family.map(brief).join('\n')}\nGive every vision the family look these share (related palette, motifs and type treatment), so the series reads as one set, while each still fits this track.`
+        : `This track is the first track of the series "${name}" to get a vision. Its visions set the family look the rest of the series will share.`
+    )
+  }
+  if (memory.earlier.length) {
+    parts.push(
+      `Earlier tracks' visions, outside this track's series:\n${memory.earlier.map(brief).join('\n')}\nDon't repeat them: no vision should reuse their concept, their palette or their motifs.`
+    )
+  }
+  return parts.length ? `\n\n${parts.join('\n\n')}` : ''
 }

@@ -1,5 +1,5 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useState } from 'react'
-import { DRAFT_SPECS, type Draft, type StepDrafts } from '../../shared/drafts'
+import { DRAFT_SPECS, draftBlanks, type Draft, type StepDrafts } from '../../shared/drafts'
 import { formatOffset, LANES, STEP_RULES, TAGS } from '../../shared/playbook'
 import type { Release, ReleaseToday, ReleaseWithPlan } from '../../shared/release'
 import { boardOf } from '../../shared/release-board'
@@ -586,7 +586,7 @@ function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
     return () => {
       live = false
     }
-  }, [releaseId, s.stepId])
+  }, [releaseId, s.stepId, s.status])
   const plan = useContext(PlanContext)
   const planChanged = useContext(PlanChangedContext)
   const checkInKind = checkInKindOfStep(s.stepId)
@@ -806,7 +806,17 @@ function DraftCard({
   return (
     <div className="draft">
       {editing === null ? (
-        <p className="draft-text">{d.text}</p>
+        <p className="draft-text">
+          {draftBlanks(d.text).map((piece, i) =>
+            piece.blank ? (
+              <mark key={i} className="draft-blank" title="Fill this in yourself">
+                {piece.text}
+              </mark>
+            ) : (
+              piece.text
+            )
+          )}
+        </p>
       ) : (
         <textarea value={editing} rows={5} onChange={(e) => setEditing(e.target.value)} />
       )}

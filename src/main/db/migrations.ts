@@ -438,5 +438,31 @@ export const migrations: Migration[] = [
     sql: `
       ALTER TABLE releases ADD COLUMN budget_boosts TEXT NOT NULL DEFAULT '[]';
     `
+  },
+  {
+    version: 25,
+    name: 'taste profile and series',
+    // Memory across tracks (V19). The taste profile's learned lines are worked out from
+    // vision_choices each time; this one row keeps only Aden's edits: his own words, and the keys
+    // of learned lines he hid (JSON list). A series groups tracks (an EP) whose visions share a
+    // family look; a track is in at most one.
+    sql: `
+      CREATE TABLE taste_profile (
+        id         INTEGER PRIMARY KEY CHECK (id = 1),
+        own_words  TEXT NOT NULL DEFAULT '',
+        hidden     TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE series (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE track_series (
+        track_id  INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+        series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE
+      );
+      CREATE INDEX track_series_series ON track_series (series_id);
+    `
   }
 ]

@@ -61,7 +61,8 @@ const api: ElyntApi = {
     setCadence: (releaseId, cadence) => ipcRenderer.invoke(channels.setReleaseCadence, releaseId, cadence),
     openToday: (releaseId) => ipcRenderer.invoke(channels.openReleaseToday, releaseId),
     actOnStep: (releaseId, stepId, action) => ipcRenderer.invoke(channels.actOnPlanStep, releaseId, stepId, action),
-    moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay)
+    moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay),
+    costs: () => ipcRenderer.invoke(channels.releaseCosts)
   },
   drafts: {
     openStep: (releaseId, stepId) => ipcRenderer.invoke(channels.openStepDrafts, releaseId, stepId),
@@ -171,6 +172,17 @@ const api: ElyntApi = {
     remix: (request) => ipcRenderer.invoke(channels.remixVision, request),
     recordChoice: (trackId, choice) => ipcRenderer.invoke(channels.recordVisionChoice, trackId, choice),
     choices: (trackId) => ipcRenderer.invoke(channels.listVisionChoices, trackId)
+  },
+  taste: {
+    get: () => ipcRenderer.invoke(channels.getTaste),
+    edit: (edits) => ipcRenderer.invoke(channels.editTaste, edits)
+  },
+  series: {
+    list: () => ipcRenderer.invoke(channels.listSeries),
+    create: (name) => ipcRenderer.invoke(channels.createSeries, name),
+    rename: (id, name) => ipcRenderer.invoke(channels.renameSeries, id, name),
+    remove: (id) => ipcRenderer.invoke(channels.removeSeries, id),
+    assign: (trackId, seriesId) => ipcRenderer.invoke(channels.assignSeries, trackId, seriesId)
   },
   helper: {
     status: () => ipcRenderer.invoke(channels.helperStatus),

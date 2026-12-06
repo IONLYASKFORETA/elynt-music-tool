@@ -7,6 +7,7 @@ import { VisualizerTrack } from './visualizer/VisualizerTrack'
 import { AnalysisStrip } from './visualizer/AnalysisStrip'
 import { ApiKeysPanel } from './ApiKeysPanel'
 import { BackupSettings } from './BackupSettings'
+import { ReleaseCostSettings } from './ReleaseCostSettings'
 import { LiveSetTree } from './LiveSetTree'
 import { MixProjectPanel } from './MixProjectPanel'
 import { MixSetupScreen } from './MixSetupScreen'
@@ -120,6 +121,7 @@ function Suite() {
           </header>
           <ApiKeysPanel />
           <BackupSettings />
+          <ReleaseCostSettings />
         </main>
       ) : (
         <main className="tool">

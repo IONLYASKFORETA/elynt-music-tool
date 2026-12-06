@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ClaudeError, createFakeClaudeClient, type ClaudeJsonRequest } from '../claude'
+import { DRAFT_SPECS } from '../../shared/drafts'
+import type { DraftKind } from '../../shared/playbook'
 import { currentPlaybook } from '../../shared/playbooks'
 import { emptyProfile, type ArtistProfile } from '../../shared/profile'
 import { coachStep, writeDraft, type DraftContext } from './writer'
@@ -106,10 +108,50 @@ describe('writeDraft', () => {
     await expect(writeDraft('track-description', context(), { claude })).rejects.toMatchObject({ code: 'offline' })
   })
 
-  it('refuses kinds the writer does not make yet', async () => {
-    const claude = createFakeClaudeClient(reply('x'))
-    await expect(writeDraft('dj-promo-email', context(), { claude })).rejects.toThrow(/dj-promo-email/)
-    expect(claude.calls).toHaveLength(0)
+})
+
+describe('writeDraft for every kind (R6)', () => {
+  const email = 'Hi [Name],\n\n"Neon Rain" is out January 15 and I think it fits [Playlist].\n\nThanks, Elynt'
+  /** For each kind: the step that uses it, a reply that breaks that kind's rule check, and one that passes. */
+  const cases: Record<DraftKind, { stepId: string; bad: string; good: string; broken: RegExp }> = {
+    'track-description': { stepId: 'write-track-description', bad: 'An absolute banger.', good: 'A track about the drive home.', broken: /banger/ },
+    'spotify-pitch': { stepId: 'spotify-pitch', bad: 'This EP is for the night.', good: 'Melodic techno for the drive home.', broken: /one song/ },
+    caption: { stepId: 'share-hyperfollow', bad: 'out friday, pre-save now', good: 'out friday #melodictechno', broken: /hashtags/ },
+    'video-hook': { stepId: 'start-teasers', bad: 'a'.repeat(201), good: 'Headlights on a wet road, text: "4am drive".', broken: /200/ },
+    'curator-email': { stepId: 'curator-reviews', bad: 'Hi Sarah, it fits your playlist.', good: email, broken: /\[Name\]/ },
+    'blog-email': { stepId: 'blog-emails', bad: 'Hello, it fits your blog.', good: email, broken: /\[Name\]/ },
+    'dj-promo-email': { stepId: 'dj-promo-pool', bad: 'Hey [Name], supported by Tiësto.', good: email, broken: /supported by/ },
+    'labelradar-note': { stepId: 'labelradar-demo', bad: 'Happy to pay for playlist placement.', good: 'A melodic techno single.', broken: /paying for placement/ },
+    'bio-short': { stepId: 'refresh-profile', bad: 'Elynt has 90,000 monthly listeners.', good: 'Elynt makes melodic techno.', broken: /90,000/ },
+    'bio-long': { stepId: 'refresh-profile', bad: 'a'.repeat(1501), good: 'Elynt makes melodic techno for late drives.', broken: /1500/ }
+  }
+
+  for (const [kind, c] of Object.entries(cases) as [DraftKind, (typeof cases)[DraftKind]][]) {
+    it(`writes a ${kind}, rewriting one that breaks its rule check`, async () => {
+      const count = DRAFT_SPECS[kind].options
+      const claude = createFakeClaudeClient(reply(...Array(count).fill(c.bad)), reply(...Array(count).fill(c.good)))
+
+      const drafts = await writeDraft(kind, context({ step: step(c.stepId), trackDescription: 'A track about the drive home.' }), { claude })
+
+      expect(drafts).toEqual(Array(count).fill(c.good))
+      expect(claude.calls).toHaveLength(2)
+      expect(claude.calls[0]).toMatchObject({ tool: 'release', tier: DRAFT_SPECS[kind].tier, releaseId: 7 })
+      expect(prompt(claude.calls[1]!)).toMatch(c.broken)
+    })
+  }
+
+  it('writes captions and hooks as 3 options on the fast tier', async () => {
+    const claude = createFakeClaudeClient(reply('one #techno', 'two #techno', 'three #techno'))
+    const drafts = await writeDraft('caption', context({ step: step('start-teasers') }), { claude })
+    expect(drafts).toEqual(['one #techno', 'two #techno', 'three #techno'])
+    expect(claude.calls[0]!.tier).toBe('fast')
+    expect(prompt(claude.calls[0]!)).toMatch(/exactly 3 strings/)
+  })
+
+  it('asks emails to leave names and outlets as blanks', async () => {
+    const claude = createFakeClaudeClient(reply(email))
+    await writeDraft('curator-email', context({ step: step('curator-reviews') }), { claude })
+    expect(prompt(claude.calls[0]!)).toContain('[Name]')
   })
 })
 

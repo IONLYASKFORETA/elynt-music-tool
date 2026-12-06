@@ -13,7 +13,7 @@ import type { MixProject, MixProjectChangeEvent } from './mix-project'
 import type { CoverArt, MediaItem } from './media'
 import type { MixSetup } from './mix-setup'
 import type { ArtistProfile } from './profile'
-import type { Release, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
+import type { Release, ReleaseCost, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
 import type { Cadence } from './release-plan'
 import type { StepAction } from './release-plan-actions'
 import type { Draft, StepDrafts } from './drafts'
@@ -25,6 +25,8 @@ import type { Track } from './track'
 import type { VisionNoteRequest, VisionNoteResult } from './vision-note'
 import type { HistoryState, Preset, PresetLevel, Snapshot, VisionKey } from './vision-history'
 import type { RecordedChoice, VisionChoice } from './vision-choices'
+import type { Series } from './series'
+import type { TasteEdits, TasteProfile } from './taste-profile'
 import type { VisionFlowRequest, VisionFlowResult, VisionRemixRequest, VisionRemixResult, VisionSet, WorkingVision } from './visions'
 
 /** What the preload script exposes to the UI as `window.elynt`. */
@@ -93,6 +95,8 @@ export interface ElyntApi {
     actOnStep(releaseId: number, stepId: string, action: StepAction): Promise<ReleaseToday>
     /** Moves release day; every step shifts and done steps stay done. */
     moveReleaseDay(releaseId: number, newDay: string): Promise<ReleaseToday>
+    /** The running Claude API cost of every release, newest first, for Settings. */
+    costs(): Promise<ReleaseCost[]>
   }
   /** Release Assistant drafts (R5): written by Claude on the step that uses them, when it is first opened. */
   drafts: {
@@ -103,7 +107,7 @@ export interface ElyntApi {
     tweak(releaseId: number, stepId: string, draftId: number, note: string): Promise<StepDrafts>
     /** Saves the owner's own text; the rule check's breaks come back as warnings. */
     edit(draftId: number, text: string): Promise<Draft>
-    /** Marks a draft used, when the owner copies it. */
+    /** Marks a draft used, when the owner copies it. Ticking a step marks its drafts used too. */
     markUsed(draftId: number): Promise<Draft>
   }
   /** Release Assistant reminders (R10): the tray's morning time and quiet hours, and the .ics export. */
@@ -243,6 +247,23 @@ export interface ElyntApi {
     choices(trackId?: number): Promise<RecordedChoice[]>
   }
   /**
+   * Memory across tracks (V19): the taste profile learned from picks, remixes and overrides, which
+   * Aden can read and edit, and series of tracks whose visions share a family look.
+   */
+  taste: {
+    get(): Promise<TasteProfile>
+    /** Replaces Aden's edits: his own words and the learned lines he hid. */
+    edit(edits: TasteEdits): Promise<TasteProfile>
+  }
+  series: {
+    list(): Promise<Series[]>
+    create(name: string): Promise<Series>
+    rename(id: number, name: string): Promise<Series>
+    remove(id: number): Promise<void>
+    /** Puts a track in a series, or in none with null. */
+    assign(trackId: number, seriesId: number | null): Promise<void>
+  }
+  /**
    * Subject images (V9): options for a track's Subject layers, made ahead of time by the helper's
    * local image model. Show one with mediaUrl(image.path) from shared/subject-images.
    */
@@ -331,6 +352,7 @@ export const channels = {
   openReleaseToday: 'releases:open-today',
   actOnPlanStep: 'releases:act-on-step',
   moveReleaseDay: 'releases:move-release-day',
+  releaseCosts: 'releases:costs',
   openStepDrafts: 'drafts:open-step',
   regenerateDraft: 'drafts:regenerate',
   tweakDraft: 'drafts:tweak',
@@ -364,6 +386,13 @@ export const channels = {
   remixVision: 'visions:remix',
   recordVisionChoice: 'visions:record-choice',
   listVisionChoices: 'visions:choices',
+  getTaste: 'taste:get',
+  editTaste: 'taste:edit',
+  listSeries: 'series:list',
+  createSeries: 'series:create',
+  renameSeries: 'series:rename',
+  removeSeries: 'series:remove',
+  assignSeries: 'series:assign',
   helperStatus: 'helper:status',
   helperStatusChanged: 'helper:status-changed',
   probeTrack: 'helper:probe-track',

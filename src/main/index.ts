@@ -27,6 +27,7 @@ import { createMixSetupStore } from './mix-setup'
 import { createProfileStore } from './profile'
 import { createReleaseStore } from './releases'
 import { createDraftStore } from './drafts/store'
+import { releaseCosts } from './release-costs'
 import { DRAFT_KINDS, type DraftKind } from '../shared/playbook'
 import { createCheckInStore } from './check-ins'
 import { createCheckInReview } from './check-in-review'
@@ -54,6 +55,8 @@ import { askVisionNote } from './visualizer/vision-note'
 import type { VisionNoteRequest } from '../shared/vision-note'
 import { createVisionFlow } from './visions/flow'
 import { createVisionStore } from './visions/store'
+import { createSeriesStore, createTasteStore, createVisionMemory } from './visions/memory'
+import type { TasteEdits } from '../shared/taste-profile'
 import type { VisionChoice } from '../shared/vision-choices'
 import type { VisionFlowRequest, VisionRemixRequest, WorkingVision } from '../shared/visions'
 import { loadSafeZones } from './safe-zones'
@@ -457,6 +460,9 @@ function start(): void {
   // The vision flow (V10): Claude writes three visions; each call is costed against the track.
   // With ELYNT_RECORD_CLAUDE_DIR set, every raw reply is also saved there, to replay in tests.
   const visionStore = createVisionStore(db)
+  // Memory across tracks (V19): the taste profile and series feed every new vision.
+  const taste = createTasteStore(db, () => visionStore.choices().map((c) => c.choice))
+  const seriesStore = createSeriesStore(db)
   const recordDir = process.env['ELYNT_RECORD_CLAUDE_DIR']
   const visionFlow = createVisionFlow({
     claude,
@@ -465,6 +471,7 @@ function start(): void {
     tracks,
     analysis: (trackId) => analysisStore.get(trackId)?.analysis ?? null,
     artistName: () => profile.get().artistName ?? '',
+    memory: createVisionMemory({ store: visionStore, tracks, taste, series: seriesStore }),
     onReply: recordDir
       ? (reply) => {
           mkdirSync(recordDir, { recursive: true })
@@ -498,6 +505,16 @@ function start(): void {
     return visionStore.recordChoice(trackId, choice)
   })
   ipcMain.handle(channels.listVisionChoices, (_event, trackId?: number) => visionStore.choices(trackId))
+  ipcMain.handle(channels.getTaste, () => taste.get())
+  ipcMain.handle(channels.editTaste, (_event, edits: TasteEdits) => taste.edit(edits))
+  ipcMain.handle(channels.listSeries, () => seriesStore.list())
+  ipcMain.handle(channels.createSeries, (_event, name: string) => seriesStore.create(name))
+  ipcMain.handle(channels.renameSeries, (_event, id: number, name: string) => seriesStore.rename(id, name))
+  ipcMain.handle(channels.removeSeries, (_event, id: number) => seriesStore.remove(id))
+  ipcMain.handle(channels.assignSeries, (_event, trackId: number, seriesId: number | null) => {
+    if (!tracks.get(trackId)) throw new Error(`No track with id ${trackId}.`)
+    seriesStore.assign(trackId, seriesId)
+  })
 
   ipcMain.handle(channels.testAnthropicKey, async () => {
     try {
@@ -618,9 +635,6 @@ function start(): void {
     releases.setCadence(Number(releaseId), cadence)
   )
   ipcMain.handle(channels.openReleaseToday, (_event, releaseId: number) => releases.openToday(Number(releaseId)))
-  ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) =>
-    releases.actOnStep(Number(releaseId), String(stepId), parseStepAction(action))
-  )
   ipcMain.handle(channels.moveReleaseDay, (_event, releaseId: number, newDay: string) =>
     releases.moveReleaseDay(Number(releaseId), String(newDay))
   )
@@ -661,6 +675,14 @@ function start(): void {
   )
   ipcMain.handle(channels.editDraft, (_event, draftId: unknown, text: unknown) => drafts.edit(Number(draftId), String(text ?? '')))
   ipcMain.handle(channels.markDraftUsed, (_event, draftId: unknown) => drafts.markUsed(Number(draftId)))
+  // Ticking a step marks its drafts used (R6), which also teaches the voice from edited ones.
+  ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) => {
+    const parsed = parseStepAction(action)
+    const today = releases.actOnStep(Number(releaseId), String(stepId), parsed)
+    if (parsed.kind === 'done') drafts.markStepUsed(Number(releaseId), String(stepId))
+    return today
+  })
+  ipcMain.handle(channels.releaseCosts, () => releaseCosts({ releases, usage }))
 
   // R+7 proposals and the R+28 retrospective (R9), on the strongest Claude tier, costed against the release.
   const checkInReview = createCheckInReview({

@@ -127,6 +127,19 @@ export function emptyVoice(): Voice {
   return { examples: [], tone: null, emoji: null, caps: null, neverSay: [] }
 }
 
+/**
+ * The voice with an edited, used draft added as an example (R6). Returns the same object when
+ * nothing changes (the text is empty, too long, or already there). When the examples are full,
+ * the oldest one after the owner's first five pasted ones makes room.
+ */
+export function withVoiceExample(voice: Voice, text: string): Voice {
+  const example = text.trim()
+  if (!example || example.length > MAX_VOICE_EXAMPLE_LENGTH || voice.examples.includes(example)) return voice
+  const examples = [...voice.examples]
+  if (examples.length >= MAX_VOICE_EXAMPLES) examples.splice(SUGGESTED_VOICE_EXAMPLES.max, examples.length - MAX_VOICE_EXAMPLES + 1)
+  return { ...voice, examples: [...examples, example] }
+}
+
 /** Splits what the owner typed ("fire, banger\nvibes") into never-say words. */
 export function parseNeverSay(typed: string): string[] {
   const seen = new Set<string>()

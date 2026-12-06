@@ -8,6 +8,10 @@ import type { BenchConfig, BenchReport } from '../shared/bench'
 import { EXPORT_FORMATS, isExportFormatId, type ExportRequest } from '../shared/export'
 import { benchPassed, formatBenchReport, lumaPsnr, parseBenchArgs } from './export/bench'
 import { createVideoExports } from './export/exports'
+import { loadExportPresets } from './export/presets'
+import { createExportQueue } from './export/queue'
+import type { ExportQueueRequest } from '../shared/export-queue'
+import { stat } from 'node:fs/promises'
 import { decodeFrame, probeExport, resolveFfmpegPath } from './export/ffmpeg'
 import { channels } from '../shared/api'
 import type { TrackAnalysis, TrackAnalysisState } from '../shared/analysis'
@@ -16,10 +20,14 @@ import { createBackups } from './backup'
 import { openSuiteDatabase } from './db/database'
 import { resolveHelperCommand } from './helper/command'
 import { createHelperSupervisor } from './helper/supervisor'
+import { createMixProjects } from './mix-project'
+import { watchMixProject, type MixProjectWatcher } from './mix-project-watcher'
 import { createMediaShelf } from './media-shelf'
 import { createMixSetupStore } from './mix-setup'
 import { createProfileStore } from './profile'
 import { createReleaseStore } from './releases'
+import { createCheckInStore } from './check-ins'
+import type { CheckInKind } from '../shared/check-in'
 import type { PresetLevel } from '../shared/vision-history'
 import { createPresetStore, createVisionHistoryStore } from './vision-history'
 import { isKeyName } from '../shared/keys'
@@ -31,11 +39,14 @@ import { CLIP_EXTENSIONS, IMAGE_EXTENSIONS } from '../shared/media'
 import { REFERENCE_EXTENSIONS, type MixSetup } from '../shared/mix-setup'
 import type { ArtistProfile } from '../shared/profile'
 import type { StartRelease } from '../shared/release'
+import type { Cadence } from '../shared/release-plan'
 import { parseStepAction, type StepAction } from '../shared/release-plan-actions'
 import { createTrackStems, type StemSplitter } from './stems'
 import { createSubjectImages, type SubjectGenerator } from './subject-images'
 import { MEDIA_SCHEME, mediaPath, type SubjectImageRequest } from '../shared/subject-images'
 import { createTrackLibrary } from './tracks'
+import { askVisionNote } from './visualizer/vision-note'
+import type { VisionNoteRequest } from '../shared/vision-note'
 import { createVisionFlow } from './visions/flow'
 import { createVisionStore } from './visions/store'
 import type { VisionChoice } from '../shared/vision-choices'
@@ -104,6 +115,7 @@ function start(): void {
   const profile = createProfileStore(db)
   const mixSetup = createMixSetupStore(db, tracks)
   const releases = createReleaseStore(db, { tracks, profile })
+  const checkIns = createCheckInStore(db, { profile })
   // Keys stay in the Windows credential vault (ADR 0001). Every Claude and Gemini call is costed in api_usage.
   const keys = createApiKeys(createCredentialVault())
   const usage = createUsageLog(db)
@@ -181,6 +193,46 @@ function start(): void {
     const liveSet = await helper.call('liveset.read', { path: helper.toHelperPath(path) })
     // The helper answers with its own view of the path (WSL under WSL2); hand back the app's.
     return { ...liveSet, path }
+  })
+  // The project folder (M2): picked once per track; the newest .als is read with the Live Set reader,
+  // and a watcher reports a newer .als or new bounces so later tickets can re-run.
+  const mixProjects = createMixProjects({
+    db,
+    tracks,
+    // The helper answers with its own view of the path (WSL under WSL2); keep the app's.
+    readLiveSet: async (path) => ({ ...(await helper.call('liveset.read', { path: helper.toHelperPath(path) })), path })
+  })
+  const projectWatchers = new Map<number, { folder: string; watcher: MixProjectWatcher }>()
+  const watchProject = (trackId: number) => {
+    const folder = mixProjects.folderOf(trackId)
+    const current = projectWatchers.get(trackId)
+    if (current && current.folder === folder) return
+    current?.watcher.close()
+    projectWatchers.delete(trackId)
+    if (folder === null) return
+    const watcher = watchMixProject(folder, (changes) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channels.mixProjectChanged, { trackId, changes })
+    })
+    projectWatchers.set(trackId, { folder, watcher })
+  }
+  ipcMain.handle(channels.openMixProject, (_event, trackId: number) => {
+    watchProject(trackId)
+    return mixProjects.open(trackId)
+  })
+  ipcMain.handle(channels.pickMixProjectFolder, async (event, trackId: number) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const current = mixProjects.folderOf(trackId)
+    const options: Electron.OpenDialogOptions = {
+      title: "Pick this track's Ableton project folder",
+      properties: ['openDirectory'],
+      ...(current ? { defaultPath: current } : {})
+    }
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    const [folder] = result.filePaths
+    if (result.canceled || !folder) return null
+    mixProjects.setFolder(trackId, folder)
+    watchProject(trackId)
+    return mixProjects.open(trackId)
   })
   ipcMain.handle(channels.probeTrack, (_event, trackId: number) => {
     const track = tracks.get(trackId)
@@ -303,6 +355,46 @@ function start(): void {
     limitSeconds: bench.limitSeconds,
     outDir: mkdtempSync(join(tmpdir(), 'elynt-bench-videos-'))
   }
+  // The export queue (V17). Presets are read fresh, so an edited export-presets.json applies at once.
+  const exportPresets = () => loadExportPresets(join(app.getPath('userData'), 'export-presets.json'))
+  const exportQueue = createExportQueue({
+    db,
+    tracks,
+    analysisFor: (trackId) => analysisStore.get(trackId)?.analysis ?? null,
+    hasVision: (trackId) => visionStore.getWorking(trackId) !== null,
+    presets: exportPresets,
+    outputDir: join(app.getPath('videos'), 'Elynt'),
+    onChange: (item) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channels.exportQueueChanged, item)
+    }
+  })
+  const queuedOutput = (id: number) => {
+    const item = exportQueue.list().find((i) => i.id === id)
+    if (!item?.outputPath) throw new Error(`Export ${id} has no file.`)
+    return item.outputPath
+  }
+  ipcMain.handle(channels.exportPresets, () => exportPresets())
+  ipcMain.handle(channels.addToExportQueue, (_event, request: ExportQueueRequest) => exportQueue.add(request))
+  ipcMain.handle(channels.listExportQueue, (_event, filter?: { trackId?: number; batch?: string }) => exportQueue.list(filter ?? {}))
+  ipcMain.handle(channels.exportQueueFiles, (_event, trackId: number) => exportQueue.files(trackId))
+  ipcMain.handle(channels.cancelQueuedExport, (_event, id: number) => exportQueue.cancel(id))
+  ipcMain.handle(channels.retryQueuedExport, (_event, id: number) => exportQueue.retry(id))
+  ipcMain.handle(channels.claimQueuedExport, () => {
+    const item = exportQueue.claimNext()
+    if (item?.outputPath) mkdirSync(dirname(item.outputPath), { recursive: true })
+    return item
+  })
+  ipcMain.handle(channels.queuedExportProgress, (_event, id: number, framesDone: number) => exportQueue.progress(id, framesDone))
+  ipcMain.handle(channels.completeQueuedExport, async (_event, id: number) => {
+    const outputPath = queuedOutput(id)
+    exportQueue.complete(id, { outputPath, bytes: (await stat(outputPath)).size })
+  })
+  ipcMain.handle(channels.failQueuedExport, (_event, id: number, message: string) => exportQueue.fail(id, String(message)))
+  // Only a finished video the queue made, never an arbitrary path from the UI.
+  ipcMain.handle(channels.revealQueuedExport, (_event, id: number) => {
+    const item = exportQueue.list().find((i) => i.id === id)
+    if (item?.status === 'done' && item.outputPath) shell.showItemInFolder(item.outputPath)
+  })
   ipcMain.handle(channels.safeZones, () => loadSafeZones(join(app.getPath('userData'), 'safe-zones.json')))
   ipcMain.handle(channels.benchConfig, () => benchConfig)
   ipcMain.handle(channels.benchCheckFile, async (_event, path: string, frame: number, renders: Uint8Array[], width: number, height: number) => {
@@ -344,6 +436,7 @@ function start(): void {
     await keys.remove(keyName(name))
     return keys.status()
   })
+  ipcMain.handle(channels.askVisionNote, (_event, request: VisionNoteRequest) => askVisionNote(claude, request))
   // The vision flow (V10): Claude writes three visions; each call is costed against the track.
   // With ELYNT_RECORD_CLAUDE_DIR set, every raw reply is also saved there, to replay in tests.
   const visionStore = createVisionStore(db)
@@ -497,7 +590,15 @@ function start(): void {
   ipcMain.handle(channels.listReleases, () => releases.list())
   ipcMain.handle(channels.getRelease, (_event, releaseId: number) => releases.get(releaseId))
   ipcMain.handle(channels.startRelease, (_event, input: StartRelease) =>
-    releases.start({ trackId: Number(input.trackId), releaseDay: String(input.releaseDay) })
+    releases.start({
+      trackId: Number(input.trackId),
+      releaseDay: String(input.releaseDay),
+      overrides: input.overrides ?? {},
+      compress: input.compress === true
+    })
+  )
+  ipcMain.handle(channels.setReleaseCadence, (_event, releaseId: number, cadence: Cadence) =>
+    releases.setCadence(Number(releaseId), cadence)
   )
   ipcMain.handle(channels.openReleaseToday, (_event, releaseId: number) => releases.openToday(Number(releaseId)))
   ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) =>
@@ -505,6 +606,10 @@ function start(): void {
   )
   ipcMain.handle(channels.moveReleaseDay, (_event, releaseId: number, newDay: string) =>
     releases.moveReleaseDay(Number(releaseId), String(newDay))
+  )
+  ipcMain.handle(channels.listCheckIns, (_event, releaseId: number) => checkIns.list(Number(releaseId)))
+  ipcMain.handle(channels.saveCheckIn, (_event, releaseId: number, kind: CheckInKind, numbers: unknown) =>
+    checkIns.save(Number(releaseId), kind, typeof numbers === 'object' && numbers !== null ? (numbers as Record<string, unknown>) : {})
   )
 
   const visionHistory = createVisionHistoryStore(db)
@@ -535,6 +640,7 @@ function start(): void {
   })
 
   app.on('will-quit', () => {
+    for (const { watcher } of projectWatchers.values()) watcher.close()
     helper.stop()
     clearInterval(backupTimer)
     db.close()

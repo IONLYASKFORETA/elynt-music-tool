@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { channels, type ElyntApi } from '../shared/api'
 import type { TrackAnalysisState } from '../shared/analysis'
 import type { HelperStatus } from '../shared/helper'
+import type { MixProjectChangeEvent } from '../shared/mix-project'
+import type { QueuedExport } from '../shared/export-queue'
 import type { SplitJob } from '../shared/stems'
 import type { SubjectJob } from '../shared/subject-images'
 
@@ -56,9 +58,14 @@ const api: ElyntApi = {
     list: () => ipcRenderer.invoke(channels.listReleases),
     get: (releaseId) => ipcRenderer.invoke(channels.getRelease, releaseId),
     start: (input) => ipcRenderer.invoke(channels.startRelease, input),
+    setCadence: (releaseId, cadence) => ipcRenderer.invoke(channels.setReleaseCadence, releaseId, cadence),
     openToday: (releaseId) => ipcRenderer.invoke(channels.openReleaseToday, releaseId),
     actOnStep: (releaseId, stepId, action) => ipcRenderer.invoke(channels.actOnPlanStep, releaseId, stepId, action),
     moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay)
+  },
+  checkIns: {
+    list: (releaseId) => ipcRenderer.invoke(channels.listCheckIns, releaseId),
+    save: (releaseId, kind, numbers) => ipcRenderer.invoke(channels.saveCheckIn, releaseId, kind, numbers)
   },
   exports: {
     chooseOutput: (trackTitle, format) => ipcRenderer.invoke(channels.chooseExportOutput, trackTitle, format),
@@ -68,8 +75,27 @@ const api: ElyntApi = {
     cancel: (jobId) => ipcRenderer.invoke(channels.cancelExport, jobId),
     reveal: (path) => ipcRenderer.invoke(channels.revealExport, path)
   },
+  exportQueue: {
+    presets: () => ipcRenderer.invoke(channels.exportPresets),
+    add: (request) => ipcRenderer.invoke(channels.addToExportQueue, request),
+    list: (filter) => ipcRenderer.invoke(channels.listExportQueue, filter),
+    files: (trackId) => ipcRenderer.invoke(channels.exportQueueFiles, trackId),
+    cancel: (id) => ipcRenderer.invoke(channels.cancelQueuedExport, id),
+    retry: (id) => ipcRenderer.invoke(channels.retryQueuedExport, id),
+    claimNext: () => ipcRenderer.invoke(channels.claimQueuedExport),
+    progress: (id, framesDone) => ipcRenderer.invoke(channels.queuedExportProgress, id, framesDone),
+    complete: (id) => ipcRenderer.invoke(channels.completeQueuedExport, id),
+    fail: (id, message) => ipcRenderer.invoke(channels.failQueuedExport, id, message),
+    reveal: (id) => ipcRenderer.invoke(channels.revealQueuedExport, id),
+    onChange: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, item: QueuedExport) => listener(item)
+      ipcRenderer.on(channels.exportQueueChanged, handler)
+      return () => ipcRenderer.off(channels.exportQueueChanged, handler)
+    }
+  },
   visualizer: {
-    safeZones: () => ipcRenderer.invoke(channels.safeZones)
+    safeZones: () => ipcRenderer.invoke(channels.safeZones),
+    askNote: (request) => ipcRenderer.invoke(channels.askVisionNote, request)
   },
   bench: {
     config: () => ipcRenderer.invoke(channels.benchConfig),
@@ -85,6 +111,15 @@ const api: ElyntApi = {
   },
   liveSet: {
     pickAndRead: () => ipcRenderer.invoke(channels.pickAndReadLiveSet)
+  },
+  mixProject: {
+    open: (trackId) => ipcRenderer.invoke(channels.openMixProject, trackId),
+    pickFolder: (trackId) => ipcRenderer.invoke(channels.pickMixProjectFolder, trackId),
+    onChange: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, event: MixProjectChangeEvent) => listener(event)
+      ipcRenderer.on(channels.mixProjectChanged, handler)
+      return () => ipcRenderer.off(channels.mixProjectChanged, handler)
+    }
   },
   analysis: {
     get: (trackId) => ipcRenderer.invoke(channels.getAnalysis, trackId),

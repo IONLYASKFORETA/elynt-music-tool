@@ -78,13 +78,16 @@ describe('light overrides', () => {
     expect(kinds(on.vision, 0)).toEqual(['ground', 'chrome', 'posterType', 'subject', 'finish'])
   })
 
-  it('keep earlier overrides, the moments and the transitions', () => {
-    const edited: Vision = { ...setTransition(picked, 0, 'glitchWipe'), moments: [{ id: 1, kind: 'flash', at: 16 }] as Vision['moments'] }
+  it('keep earlier overrides, the moments, the transitions and the whole-video intensity', () => {
+    const edited: Vision = { ...setTransition(picked, 0, 'glitchWipe'), moments: [{ id: 1, kind: 'flash', at: 16 }], intensity: 1.4 }
     const words = overrideChosen(edited, { words: 'A' }, track).vision
     const both = overrideChosen(words, { dropIntensity: 0.9 }, track).vision
     expect(both.chosen!.overrides).toEqual({ words: 'A', dropIntensity: 0.9 })
     expect(both.moments).toEqual(edited.moments)
     expect(both.sections[0]!.transition).toBe('glitchWipe')
+    expect(both.intensity).toBe(1.4)
+    const sectionHarder: Vision = { ...picked, sections: picked.sections.map((s, i) => (i === 2 ? { ...s, intensity: 0.3 } : s)) }
+    expect(overrideChosen(sectionHarder, { words: 'B' }, track).vision.sections[2]!.intensity).toBe(0.3)
   })
 
   it('refuse a bad palette, saying why', () => {

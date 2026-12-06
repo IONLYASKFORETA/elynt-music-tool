@@ -9,8 +9,10 @@ export interface EncodeOptions {
   encoder: VideoEncoder
   videoBitrate: number
   audioBitrate: number
-  /** The mixdown, muxed as the video's audio. */
-  audioPath: string
+  /** The mixdown, muxed as the video's audio. Null makes a silent video. */
+  audioPath: string | null
+  /** Where in the mixdown the video's sound starts (a cut from later in the track). */
+  audioStart?: number
   /** Cut the audio here (only when the export renders part of the track). */
   audioSeconds?: number
   outputPath: string
@@ -60,10 +62,15 @@ export function ffmpegArgs(o: EncodeOptions): string[] {
     '-s', `${o.width}x${o.height}`,
     '-framerate', String(o.fps),
     '-i', 'pipe:0',
-    ...(o.audioSeconds !== undefined ? ['-t', o.audioSeconds.toFixed(6)] : []),
-    '-i', o.audioPath,
-    '-map', '0:v:0',
-    '-map', '1:a:0',
+    ...(o.audioPath === null
+      ? ['-map', '0:v:0', '-an']
+      : [
+          ...(o.audioStart ? ['-ss', o.audioStart.toFixed(6)] : []),
+          ...(o.audioSeconds !== undefined ? ['-t', o.audioSeconds.toFixed(6)] : []),
+          '-i', o.audioPath,
+          '-map', '0:v:0',
+          '-map', '1:a:0'
+        ]),
     '-vf', 'scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p',
     ...video,
     // YouTube: closed GOP of half the frame rate, two B-frames.
@@ -73,9 +80,7 @@ export function ffmpegArgs(o: EncodeOptions): string[] {
     '-color_trc', 'bt709',
     '-colorspace', 'bt709',
     '-color_range', 'tv',
-    '-c:a', 'aac',
-    '-b:a', `${Math.round(o.audioBitrate / 1000)}k`,
-    '-ar', '48000',
+    ...(o.audioPath === null ? [] : ['-c:a', 'aac', '-b:a', `${Math.round(o.audioBitrate / 1000)}k`, '-ar', '48000']),
     '-movflags', '+faststart',
     o.outputPath
   ]

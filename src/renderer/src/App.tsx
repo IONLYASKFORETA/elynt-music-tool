@@ -8,10 +8,12 @@ import { AnalysisStrip } from './visualizer/AnalysisStrip'
 import { ApiKeysPanel } from './ApiKeysPanel'
 import { BackupSettings } from './BackupSettings'
 import { LiveSetTree } from './LiveSetTree'
+import { MixProjectPanel } from './MixProjectPanel'
 import { MixSetupScreen } from './MixSetupScreen'
 import { ProfileScreen } from './ProfileScreen'
 import { ReleaseScreen } from './ReleaseScreen'
 import { TrackStems } from './TrackStems'
+import { useExportQueueRunner } from './visualizer/export-queue-runner'
 
 const TOOLS = [
   { id: 'visualizer', name: 'Visualizer', nav: 'Visualizer', blurb: 'Turn a track into reactive visuals and render the video.' },
@@ -36,6 +38,8 @@ export function App() {
 }
 
 function Suite() {
+  // The export queue renders in the background whichever tool is showing (V17).
+  useExportQueueRunner()
   const [active, setActive] = useState<View>('visualizer')
   const [tracks, setTracks] = useState<Track[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -135,6 +139,7 @@ function Suite() {
             <VisualizerTrack key={pickedTrack.id} track={pickedTrack} onRenamed={() => void refresh().catch((e: unknown) => setError(String(e)))} />
           )}
           {active === 'mix-master' && pickedTrack && <MixSetupScreen key={pickedTrack.id} track={pickedTrack} />}
+          {active === 'mix-master' && pickedTrack && <MixProjectPanel key={`project-${pickedTrack.id}`} track={pickedTrack} />}
           {active === 'mix-master' && pickedTrack && <LiveSetTree key={`live-set-${pickedTrack.id}`} />}
           {active === 'release' && <ReleaseScreen tracks={tracks} />}
 

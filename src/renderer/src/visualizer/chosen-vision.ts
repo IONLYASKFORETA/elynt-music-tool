@@ -35,7 +35,8 @@ export interface PickableSet {
  * Pick, remix and light overrides (V11) as steps on the working vision. Each step returns the
  * next vision, which the editor shows through its history (V15), so every one can be undone; the
  * pick, its remixes and the overrides travel inside the vision as `chosen`. Scenes are rebuilt
- * from the picked plan with the overrides on top, keeping the moments and transitions already set.
+ * from the picked plan with the overrides on top, keeping the moments, transitions and the
+ * whole-video intensity already set.
  */
 
 /** Picks one of a set's visions: it becomes the track's vision. */
@@ -99,7 +100,11 @@ function fromChosen(chosen: ChosenVision, track: TrackShape, keep?: Vision): Vis
   return {
     ...built,
     moments: keep ? [...keep.moments] : built.moments,
-    sections: built.sections.map((s, i) => ({ ...s, transition: keep?.sections[i]?.transition ?? s.transition })),
+    sections: built.sections.map((s, i) => {
+      const kept = keep?.sections[i]
+      return { ...s, transition: kept?.transition ?? s.transition, ...(kept?.intensity !== undefined && { intensity: kept.intensity }) }
+    }),
+    ...(keep?.intensity !== undefined && { intensity: keep.intensity }),
     chosen
   }
 }

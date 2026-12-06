@@ -288,6 +288,35 @@ export const migrations: Migration[] = [
     `
   },
   {
+    version: 14,
+    name: 'mix projects',
+    // The Mix & Master project folder (M2), picked once per track. The app reads the newest .als
+    // at its top and the bounces in its `Elynt Bounces` subfolder each time, so only the folder is kept.
+    sql: `
+      CREATE TABLE mix_projects (
+        track_id  INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+        folder    TEXT NOT NULL,
+        picked_at TEXT NOT NULL
+      );
+    `
+  },
+  {
+    version: 15,
+    name: 'release plan rules',
+    // Release Assistant plan rules (R2). planned_on is the day the plan was built, so the
+    // short-notice rule reads the same every time the plan is rebuilt. cadence is the owner's
+    // posting cadence as JSON, null for the default. hidden_steps lists, as JSON, the playbook
+    // steps the owner didn't qualify for; each joins the plan once the profile qualifies. Streams
+    // in the last 28 days gate Marquee and Showcase.
+    sql: `
+      ALTER TABLE releases ADD COLUMN planned_on TEXT;
+      ALTER TABLE releases ADD COLUMN hidden_steps TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE releases ADD COLUMN compressed INTEGER NOT NULL DEFAULT 0 CHECK (compressed IN (0, 1));
+      ALTER TABLE releases ADD COLUMN cadence TEXT;
+      ALTER TABLE artist_profile ADD COLUMN spotify_streams_28d INTEGER;
+    `
+  },
+  {
     version: 17,
     name: 'vision-choices',
     // Pick, remix and overrides (V11): every pick, remix and light override Aden makes, as a
@@ -301,6 +330,55 @@ export const migrations: Migration[] = [
         created_at TEXT NOT NULL
       );
       CREATE INDEX vision_choices_track ON vision_choices (track_id);
+    `
+  },
+  {
+    version: 18,
+    name: 'export queue',
+    // The export queue (V17): videos waiting to render, oldest first, one at a time. Any tool can
+    // ask (requested_by); renders from one request share a batch. spec and plan are JSON
+    // (RenderSpec, RenderPlan). A done row is a finished video attached to its track.
+    sql: `
+      CREATE TABLE export_queue (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch        TEXT NOT NULL,
+        track_id     INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        requested_by TEXT NOT NULL,
+        preset       TEXT NOT NULL,
+        spec         TEXT NOT NULL,
+        plan         TEXT NOT NULL,
+        status       TEXT NOT NULL DEFAULT 'queued'
+          CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+        frames_done  INTEGER NOT NULL DEFAULT 0,
+        output_path  TEXT,
+        bytes        INTEGER,
+        error        TEXT,
+        queued_at    TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+      );
+      CREATE INDEX export_queue_status ON export_queue (status, id);
+      CREATE INDEX export_queue_track ON export_queue (track_id);
+      CREATE INDEX export_queue_batch ON export_queue (batch);
+    `
+  },
+  {
+    version: 20,
+    name: 'check-ins',
+    // Release Assistant check-ins (R8): one row per release and kind (baseline on release day,
+    // d7, d28). numbers holds what was typed in, every field nullable; derived holds save rate,
+    // streams per listener and follower gain as of the last save. proposals (R+7) and
+    // retrospective (R+28) are written by the check-in analyst (R9).
+    sql: `
+      CREATE TABLE check_ins (
+        release_id    INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
+        kind          TEXT NOT NULL CHECK (kind IN ('baseline', 'd7', 'd28')),
+        numbers       TEXT NOT NULL,
+        derived       TEXT NOT NULL,
+        proposals     TEXT,
+        retrospective TEXT,
+        saved_at      TEXT NOT NULL,
+        PRIMARY KEY (release_id, kind)
+      );
     `
   }
 ]

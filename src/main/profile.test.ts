@@ -141,6 +141,17 @@ describe('artist profile', () => {
     expect(() => store.save(profile({ budgetPerRelease: -5 }))).toThrow(/Budget/)
   })
 
+  it('saves Spotify streams in the last 28 days (R2), and refuses a fractional count', () => {
+    const store = createProfileStore(db, fixedNow)
+    const audience = { followers: {}, spotifyMonthlyListeners: 5200, spotifyStreamsLast28Days: 1400 }
+
+    expect(store.save(profile({ audience })).audience).toEqual(audience)
+    expect(createProfileStore(db).get().audience.spotifyStreamsLast28Days).toBe(1400)
+    expect(() => store.save(profile({ audience: { ...audience, spotifyStreamsLast28Days: 2.5 } }))).toThrow(
+      /whole number/
+    )
+  })
+
   it('allows a budget of $0', () => {
     expect(createProfileStore(db).save(profile({ budgetPerRelease: 0 })).budgetPerRelease).toBe(0)
   })

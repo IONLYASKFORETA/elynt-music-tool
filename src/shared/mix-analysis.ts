@@ -1,6 +1,7 @@
 import type { Section, SectionLabel } from './analysis'
 import type { MixProject } from './mix-project'
-import { defaultMixSetup, mixTargets, type BandId, type MixSetup, type Range } from './mix-setup'
+import { defaultMixSetup, mixTargets, ROUGH_SIDE_MINUS_MID_DB, type BandId, type MixSetup, type Range } from './mix-setup'
+import type { SpaceMap } from './space-map'
 
 /**
  * Analyze (M4): the measurement engine and the first check, headroom.
@@ -88,6 +89,8 @@ export interface MixAnalyzeResult {
   liveSet: { creator: string; minorVersion: string }
   mixdown: MixdownMeasurements
   references: (Measurements & { path: string })[]
+  /** The space map (M5). Missing from runs saved before it existed. */
+  spaceMap?: SpaceMap
   findings: Finding[]
   fine: CheckedFine[]
   /** How long measuring the mixdown took (the spec's target: about 1 s for a 5-minute track). */
@@ -100,7 +103,9 @@ export interface MixAnalyzeParams {
   /** File name inside bouncesFolder. */
   mixdown: string
   references: string[]
-  targets: { mixPeakDbtp: Range }
+  targets: { mixPeakDbtp: Range; sideMinusMidDb: Record<BandId, Range> }
+  /** The Live tracks' bounces, for the space map: file names inside bouncesFolder. */
+  stems: { file: string; liveTrack: string | null }[]
   sections?: { label: SectionLabel; start: number; end: number }[]
   /** Also run FFmpeg's ebur128 over the mixdown and report its numbers. */
   crossCheck?: boolean
@@ -134,6 +139,8 @@ export function analyzeRequest(
     return { ok: false, reason: 'No mixdown in Elynt Bounces yet. Bounce the Main track (or a file called "mixdown") into it.' }
   }
   const targets = mixTargets(setup ?? defaultMixSetup(project.trackId))
+  // A group track's bounce holds its Live tracks again, so it would count them twice.
+  const groups = new Set((project.liveSet.read.tracks ?? []).filter((t) => t.kind === 'group').map((t) => t.name))
   return {
     ok: true,
     params: {
@@ -141,7 +148,8 @@ export function analyzeRequest(
       bouncesFolder: toHelperPath(project.bouncesFolder),
       mixdown: mixdown.file,
       references: targets.tone.kind === 'references' ? targets.tone.tracks.map((r) => toHelperPath(r.path)) : [],
-      targets: { mixPeakDbtp: targets.mixPeakDbtp },
+      targets: { mixPeakDbtp: targets.mixPeakDbtp, sideMinusMidDb: ROUGH_SIDE_MINUS_MID_DB },
+      stems: project.stems.filter((s) => !groups.has(s.liveTrack ?? '')).map(({ file, liveTrack }) => ({ file, liveTrack })),
       ...(sections && sections.length > 0 ? { sections: sections.map(({ label, start, end }) => ({ label, start, end })) } : {})
     }
   }

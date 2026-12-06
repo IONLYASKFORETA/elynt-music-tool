@@ -129,7 +129,20 @@ export const ROUGH_ELECTRONIC_CONTOUR: { bandDb: Record<BandId, number>; toleran
   toleranceDb: 4
 }
 
-/** What tone checks compare against: the owner's reference tracks, or the rough curve, flagged as rough. */
+/**
+ * How far side sits against mid (dB) in each band, used by the space map (M5) when a track has no
+ * reference tracks. Rough, from common practice, not measured. The sub and low bands stay near mono
+ * (spec #44, story 16) even with references. Keep in step with helper/src/elynt_helper/mix/space.py.
+ */
+export const ROUGH_SIDE_MINUS_MID_DB: Record<BandId, Range> = {
+  sub: { min: -120, max: -20 },
+  low: { min: -120, max: -12 },
+  'low-mid': { min: -24, max: -6 },
+  presence: { min: -24, max: -4 },
+  air: { min: -24, max: -3 }
+}
+
+/** What tone checks compare against:the owner's reference tracks, or the rough curve, flagged as rough. */
 export type ToneReference =
   | { kind: 'references'; rough: false; tracks: ReferenceTrack[] }
   | { kind: 'rough-contour'; rough: true; label: string; contour: typeof ROUGH_ELECTRONIC_CONTOUR }

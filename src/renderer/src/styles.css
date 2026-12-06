@@ -195,6 +195,21 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .ab-row input[type='range'] { flex: 1; min-width: 160px; }
 .ab-switch { display: flex; gap: 4px; }
 .findings .confidence { font-size: 11px; color: var(--muted); border: 1px solid var(--muted); border-radius: 4px; padding: 0 4px; margin-left: 6px; }
+.mix-analyze h3 .link { margin-left: 12px; font-weight: 400; }
+.space-map { max-width: 560px; }
+.space-grid { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 4px; font-size: 12px; }
+.space-row { display: contents; }
+.space-zone { color: var(--muted); text-align: center; font-weight: 600; }
+.space-band { display: flex; flex-direction: column; justify-content: center; font-weight: 600; }
+.space-band span { color: var(--muted); font-weight: 400; font-size: 11px; }
+.space-cell { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 52px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.space-cell:hover { border-color: var(--muted); }
+.space-cell .share, .space-cell .smm { color: var(--muted); font-size: 11px; }
+.space-cell.problem { border-color: #ff3d7f; background: #1d0d14; }
+.space-cell.picked { box-shadow: 0 0 0 2px #3db8ff; }
+.space-cell .count { position: absolute; top: 4px; right: 6px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: #ff3d7f; color: #07070a; font-size: 11px; font-weight: 700; text-align: center; }
+.space-detail { margin-top: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.space-detail h4 { margin: 0 0 4px; font-size: 13px; text-transform: capitalize; }
 .tree { margin: 4px 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
 .tree summary { cursor: pointer; }
 .tree .muted { color: var(--muted); font-size: 12px; }

@@ -28,6 +28,7 @@ import {
 import type { Track } from '../../shared/track'
 import { checkInKindOfStep } from '../../shared/check-in'
 import { CheckInForm } from './CheckInForm'
+import { PromoClips, showsPromoClips } from './PromoClips'
 import { ReminderSettingsPanel } from './ReminderSettingsPanel'
 
 function message(e: unknown): string {
@@ -626,6 +627,7 @@ function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
           onError={setAiError}
         />
       )}
+      {releaseId !== null && showsPromoClips(s.stepId) && <PromoClips releaseId={releaseId} stepId={s.stepId} />}
       {budget !== null && (
         <>
           <dt>Budget</dt>

@@ -14,6 +14,7 @@ import type { MixProject, MixProjectChangeEvent } from './mix-project'
 import type { CoverArt, MediaItem } from './media'
 import type { MixSetup } from './mix-setup'
 import type { ArtistProfile } from './profile'
+import type { ClipRequestInput, PromoClipsState } from './promo-clips'
 import type { Release, ReleaseCost, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
 import type { Cadence } from './release-plan'
 import type { StepAction } from './release-plan-actions'
@@ -98,6 +99,18 @@ export interface ElyntApi {
     moveReleaseDay(releaseId: number, newDay: string): Promise<ReleaseToday>
     /** The running Claude API cost of every release, newest first, for Settings. */
     costs(): Promise<ReleaseCost[]>
+  }
+  /** Release Assistant promo clips (R11): clip requests to the export queue and the video on each posting step. */
+  promoClips: {
+    /** Suggested moments, the latest request and its renders, and the video on every posting and Canvas step. */
+    state(releaseId: number): Promise<PromoClipsState>
+    /** Sends a clip request to the Visualizer's export queue. Rejects, explaining, when the track has no vision yet. */
+    request(releaseId: number, input: ClipRequestInput): Promise<PromoClipsState>
+    /** Asks the owner for a video file of their own and puts it on the step. Null if they cancel. */
+    attachOwn(releaseId: number, stepId: string): Promise<PromoClipsState | null>
+    detachOwn(releaseId: number, stepId: string): Promise<PromoClipsState>
+    /** Shows a video the owner attached to one of this release's steps in its folder. */
+    revealOwn(releaseId: number, stepId: string): Promise<void>
   }
   /** Release Assistant drafts (R5): written by Claude on the step that uses them, when it is first opened. */
   drafts: {
@@ -351,6 +364,11 @@ export const channels = {
   openReleaseToday: 'releases:open-today',
   actOnPlanStep: 'releases:act-on-step',
   moveReleaseDay: 'releases:move-release-day',
+  promoClipsState: 'promo-clips:state',
+  requestPromoClips: 'promo-clips:request',
+  attachOwnVideo: 'promo-clips:attach-own',
+  detachOwnVideo: 'promo-clips:detach-own',
+  revealOwnVideo: 'promo-clips:reveal-own',
   releaseCosts: 'releases:costs',
   openStepDrafts: 'drafts:open-step',
   regenerateDraft: 'drafts:regenerate',

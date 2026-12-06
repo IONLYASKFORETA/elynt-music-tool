@@ -26,6 +26,8 @@ import { createMediaShelf } from './media-shelf'
 import { createMixSetupStore } from './mix-setup'
 import { createProfileStore } from './profile'
 import { createReleaseStore } from './releases'
+import { createPromoClipStore } from './promo-clips'
+import { VIDEO_EXTENSIONS, type ClipRequestInput } from '../shared/promo-clips'
 import { createDraftStore } from './drafts/store'
 import { releaseCosts } from './release-costs'
 import { DRAFT_KINDS, type DraftKind } from '../shared/playbook'
@@ -428,7 +430,36 @@ function start(): void {
     const item = exportQueue.list().find((i) => i.id === id)
     if (item?.status === 'done' && item.outputPath) shell.showItemInFolder(item.outputPath)
   })
-  ipcMain.handle(channels.safeZones, () => loadSafeZones(join(app.getPath('userData'), 'safe-zones.json')))
+  // Promo clips (R11): the Release Assistant's clip requests go through the same export queue.
+  const promoClips = createPromoClipStore(db, {
+    releases,
+    exportQueue,
+    analysisFor: (trackId) => analysisStore.get(trackId)?.analysis ?? null,
+    hasVision: (trackId) => visionStore.getWorking(trackId) !== null
+  })
+  ipcMain.handle(channels.promoClipsState, (_event, releaseId: unknown) => promoClips.state(Number(releaseId)))
+  ipcMain.handle(channels.requestPromoClips, (_event, releaseId: unknown, input: ClipRequestInput) => {
+    if (!input || !Array.isArray(input.moments)) throw new Error('A clip request needs its moments.')
+    return promoClips.request(Number(releaseId), input)
+  })
+  ipcMain.handle(channels.attachOwnVideo, async (event, releaseId: unknown, stepId: unknown) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const options: Electron.OpenDialogOptions = {
+      title: 'Pick a video of your own for this step',
+      properties: ['openFile'],
+      filters: [{ name: 'Video', extensions: [...VIDEO_EXTENSIONS] }]
+    }
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    const path = result.canceled ? undefined : result.filePaths[0]
+    return path ? promoClips.attachOwn(Number(releaseId), String(stepId), path) : null
+  })
+  ipcMain.handle(channels.detachOwnVideo, (_event, releaseId: unknown, stepId: unknown) => promoClips.detachOwn(Number(releaseId), String(stepId)))
+  // Only a video the owner attached to a step, never an arbitrary path from the UI.
+  ipcMain.handle(channels.revealOwnVideo, (_event, releaseId: unknown, stepId: unknown) => {
+    const video = promoClips.state(Number(releaseId)).videos[String(stepId)]
+    if (video?.kind === 'own') shell.showItemInFolder(video.path)
+  })
+  ipcMain.handle(channels.safeZones,() => loadSafeZones(join(app.getPath('userData'), 'safe-zones.json')))
   ipcMain.handle(channels.benchConfig, () => benchConfig)
   ipcMain.handle(channels.benchCheckFile, async (_event, path: string, frame: number, renders: Uint8Array[], width: number, height: number) => {
     if (!benchConfig || !finishedExports.has(path)) throw new Error('Only the benchmark can check its own videos.')

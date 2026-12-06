@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { QueuedExport } from '../../../shared/export-queue'
-import { visionForVariant } from './clip-render'
+import { visionForVariant, visionWithLook } from './clip-render'
 import { exportClip } from './export-video'
 import { decodeTrackAudio, loadTrackSignals } from './track-audio'
 import type { Vision } from './vision'
@@ -75,7 +75,7 @@ async function render(item: QueuedExport, signal: AbortSignal): Promise<void> {
     const signals = await loadTrackSignals(track.id, analysis, mono, context)
     signal.throwIfAborted()
     const credits = { title: track.title, artist: profile.artistName ?? '' }
-    const vision = visionForVariant({ ...(working.vision as Vision), credits }, item.plan.variant)
+    const vision = visionForVariant(visionWithLook({ ...(working.vision as Vision), credits }, item.spec.look), item.plan.variant)
     let reported = 0
     await exportClip({
       track,

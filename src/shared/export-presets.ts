@@ -75,6 +75,12 @@ export interface RenderSpec {
   length: ExportLength
   variant: ExportVariant
   moment?: ExportMoment
+  /**
+   * Show one section's look (its scene, by its place in the analysis) for the whole render, while
+   * the sound and its reactivity still come from the moment. Promo clips (R11) share one audio
+   * snippet this way and still look different. Missing plays the vision as it is.
+   */
+  look?: number
 }
 
 /** Exactly what a render makes, worked out from its spec, the presets and the track analysis. */
@@ -199,6 +205,9 @@ export function planRender(presets: ExportPresets, spec: RenderSpec, analysis: T
     throw new Error(`${preset.label} has no ${describeLength(spec.length)} option (it offers ${preset.lengths.map(describeLength).join(', ')}).`)
   }
   if (!preset.variants.includes(spec.variant)) throw new Error(`${preset.label} has no ${spec.variant} variant.`)
+  if (spec.look !== undefined && !(Number.isInteger(spec.look) && analysis.sections[spec.look])) {
+    throw new Error(`The track has no section ${Number(spec.look) + 1} to take its look from.`)
+  }
 
   const duration = analysis.durationSeconds
   const moment = spec.moment ?? (preset.defaultMoment === 'drop' ? { kind: 'drop' } : { kind: 'start' })

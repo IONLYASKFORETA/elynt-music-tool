@@ -64,6 +64,13 @@ const api: ElyntApi = {
     moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay),
     costs: () => ipcRenderer.invoke(channels.releaseCosts)
   },
+  promoClips: {
+    state: (releaseId) => ipcRenderer.invoke(channels.promoClipsState, releaseId),
+    request: (releaseId, input) => ipcRenderer.invoke(channels.requestPromoClips, releaseId, input),
+    attachOwn: (releaseId, stepId) => ipcRenderer.invoke(channels.attachOwnVideo, releaseId, stepId),
+    detachOwn: (releaseId, stepId) => ipcRenderer.invoke(channels.detachOwnVideo, releaseId, stepId),
+    revealOwn: (releaseId, stepId) => ipcRenderer.invoke(channels.revealOwnVideo, releaseId, stepId)
+  },
   drafts: {
     openStep: (releaseId, stepId) => ipcRenderer.invoke(channels.openStepDrafts, releaseId, stepId),
     regenerate: (releaseId, stepId, kind) => ipcRenderer.invoke(channels.regenerateDraft, releaseId, stepId, kind),

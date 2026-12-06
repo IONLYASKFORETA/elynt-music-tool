@@ -74,7 +74,8 @@ describe('daily backup', () => {
     expect(files).toHaveLength(KEEP_DAILY_BACKUPS)
     expect(files.at(-1)).toBe('elynt-backup-2026-12-02.sqlite')
     expect(readdirSync(backupFolder)).toContain('my notes.txt')
-  })
+    // Writes 19 full database copies; on Windows runners each one costs ~0.5 s of disk syncs.
+  }, 30_000)
 
   it('restores a backup with the same tracks', () => {
     const tracks = createTrackLibrary(db)

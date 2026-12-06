@@ -10,6 +10,7 @@ import type { KeyName, KeyStatus, KeyTestResult } from './keys'
 import type { BackupStatus } from './backup'
 import type { LiveSet } from './live-set'
 import type { MixRun } from './mix-analysis'
+import type { AbSide, AbSources } from './ab-player'
 import type { MixProject, MixProjectChangeEvent } from './mix-project'
 import type { CoverArt, MediaItem } from './media'
 import type { MixSetup } from './mix-setup'
@@ -234,6 +235,15 @@ export interface ElyntApi {
     /** The newest run, or null before the first Analyze. */
     latest(trackId: number): Promise<MixRun | null>
   }
+  /** The A/B player (M11): the newest mixdown against a reference track, loudness-matched, with section jumps. */
+  mixPlayer: {
+    /** What there is to play and how loud each side measured in the latest Analyze. */
+    sources(trackId: number): Promise<AbSources>
+    /** The newest mixdown's bytes, or a setup reference's by its index. */
+    read(trackId: number, side: AbSide): Promise<Uint8Array>
+    /** Marks where a reference track's drop starts (seconds); null clears it so the player detects one. */
+    markDrop(trackId: number, referenceIndex: number, start: number | null): Promise<void>
+  }
   /** Track analysis (V1): tempo, beats, sections, energy and mood, saved on the track. */
   analysis: {
     /** Null until the track has been queued for analysis. */
@@ -401,6 +411,9 @@ export const channels = {
   mixProjectChanged: 'mix-project:changed',
   analyzeMix: 'mix-analysis:run',
   latestMixRun: 'mix-analysis:latest',
+  mixPlayerSources: 'mix-player:sources',
+  readMixPlayerSide: 'mix-player:read',
+  markReferenceDrop: 'mix-player:mark-drop',
   getAnalysis: 'analysis:get',
   rerunAnalysis: 'analysis:rerun',
   saveAnalysisCorrection: 'analysis:save-correction',

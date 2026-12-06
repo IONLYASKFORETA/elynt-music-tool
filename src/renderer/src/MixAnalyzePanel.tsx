@@ -3,6 +3,7 @@ import type { CheckedFine, Finding, MeasuredValue, MixRun } from '../../shared/m
 import type { MixProject } from '../../shared/mix-project'
 import { findingsInSpace } from '../../shared/space-map'
 import { SpaceMapGrid } from './SpaceMapGrid'
+import { MixAbPlayer } from './MixAbPlayer'
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e)
@@ -106,6 +107,7 @@ export function MixAnalyzePanel({ project }: { project: MixProject }) {
           )}
         </>
       )}
+      <MixAbPlayer trackId={project.trackId} runId={run?.id ?? null} />
     </section>
   )
 }

@@ -509,5 +509,19 @@ export const migrations: Migration[] = [
       );
       CREATE INDEX mix_runs_track ON mix_runs (track_id, id);
     `
+  },
+  {
+    version: 28,
+    name: 'mix reference drops',
+    // The A/B player (M11): where the owner marked a reference track's drop, per track, so the drop
+    // jump lands on it. Reference tracks have no section grid; without a mark the player detects one.
+    sql: `
+      CREATE TABLE mix_reference_drops (
+        track_id       INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        reference_path TEXT NOT NULL COLLATE NOCASE, -- Windows paths ignore case
+        drop_start     REAL NOT NULL,
+        PRIMARY KEY (track_id, reference_path)
+      );
+    `
   }
 ]

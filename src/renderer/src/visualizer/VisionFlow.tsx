@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { TrackAnalysis } from '../../../shared/analysis'
 import { tapQuestions, type TapAnswers } from '../../../shared/tap-questions'
 import type { VisionSet } from '../../../shared/visions'
+import { TasteMemory } from './TasteMemory'
 
 /** An IPC rejection's message without Electron's "Error invoking remote method" prefix. */
 export function ipcMessage(error: unknown): string {
@@ -64,6 +65,7 @@ export function VisionFlow({
     return (
       <section className="vision-flow" aria-label="Visions">
         <h2>Three visions</h2>
+        <TasteMemory trackId={trackId} />
         <label className="vision-brief">
           <span>Your brief (optional)</span>
           <textarea
@@ -149,7 +151,7 @@ export function VisionFlow({
                 {touring === i ? 'Playing its drop…' : 'Play its drop'}
               </button>
               <button className="ghost" disabled={usingIndex === i} onClick={() => onUse(i)}>
-                {usingIndex === i ? 'In the editor' : 'Edit this one'}
+                {usingIndex === i ? 'Picked' : 'Pick this one'}
               </button>
             </div>
           </li>

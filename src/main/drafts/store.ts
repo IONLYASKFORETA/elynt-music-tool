@@ -11,6 +11,7 @@ import {
 import { DRAFT_KINDS, type DraftKind } from '../../shared/playbook'
 import { ClaudeError, type ClaudeClient } from '../claude'
 import type { SuiteDatabase } from '../db/database'
+import { withVoiceExample } from '../../shared/profile'
 import type { ProfileStore } from '../profile'
 import type { ReleaseStore } from '../releases'
 import { coachStep, draftFacts, writeDraft, type DraftContext } from './writer'
@@ -31,14 +32,21 @@ export interface DraftStore {
   tweak(releaseId: number, stepId: string, draftId: number, note: string): Promise<StepDrafts>
   /** Saves the owner's own text. The rule check still runs, and its breaks show as warnings. */
   edit(draftId: number, text: string): Draft
-  /** Marks a draft used, when the owner copies it. */
+  /** Marks a draft used, when the owner copies it. An edited draft that gets used becomes a voice example. */
   markUsed(draftId: number): Draft
+  /**
+   * Marks the drafts a step shows used, when the owner ticks the step. Per kind: nothing changes if
+   * one is already used (copied); otherwise the edited options are marked, or every option if none was edited.
+   * Returns the step's drafts.
+   */
+  markStepUsed(releaseId: number, stepId: string): Draft[]
 }
 
 export interface DraftStoreDeps {
   claude: ClaudeClient
   releases: Pick<ReleaseStore, 'get'>
-  profile: Pick<ProfileStore, 'get'>
+  /** Read for every draft; saved when an edited draft that gets used becomes a voice example. */
+  profile: Pick<ProfileStore, 'get' | 'save'>
   /** The shared track analysis, when there is one. */
   analysis?: (trackId: number) => TrackAnalysis | null
   now?: () => Date
@@ -152,6 +160,19 @@ export function createDraftStore(
     return { releaseId, stepId, drafts, coaching: coaching && { why: coaching.why, how: coaching.how }, problem }
   }
 
+  /** An edited draft that gets used is how the owner writes: it joins the profile's voice examples. */
+  const learnVoice = (row: DraftRow): void => {
+    if (row.used !== 1 || row.edited !== 1) return
+    const current = profile.get()
+    const voice = withVoiceExample(current.voice, row.text)
+    if (voice !== current.voice) profile.save({ ...current, voice })
+  }
+
+  const use = (draftId: number): void => {
+    updateUsed.run(now().toISOString(), draftId)
+    learnVoice(mustRead(draftId))
+  }
+
   const mustRead = (draftId: number): DraftRow => {
     const row = readOne.get(draftId) as unknown as DraftRow | undefined
     if (!row) throw new Error(`No draft with id ${draftId}`)
@@ -202,12 +223,23 @@ export function createDraftStore(
       mustRead(draftId)
       if (!text.trim()) throw new Error('A draft can’t be empty')
       updateText.run(text, 1, now().toISOString(), draftId)
+      learnVoice(mustRead(draftId))
       return afterChange(draftId)
     },
     markUsed(draftId) {
       mustRead(draftId)
-      updateUsed.run(now().toISOString(), draftId)
+      use(draftId)
       return afterChange(draftId)
+    },
+    markStepUsed(releaseId, stepId) {
+      const context = contextFor(releaseId, stepId)
+      for (const kind of writtenKinds(context)) {
+        const rows = savedRows(releaseId, stepId, kind)
+        if (rows.some((r) => r.used === 1)) continue
+        const edited = rows.filter((r) => r.edited === 1)
+        for (const row of edited.length ? edited : rows) use(row.id)
+      }
+      return view(releaseId, stepId, null).drafts
     }
   }
 }

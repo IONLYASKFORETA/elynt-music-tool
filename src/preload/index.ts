@@ -61,7 +61,8 @@ const api: ElyntApi = {
     setCadence: (releaseId, cadence) => ipcRenderer.invoke(channels.setReleaseCadence, releaseId, cadence),
     openToday: (releaseId) => ipcRenderer.invoke(channels.openReleaseToday, releaseId),
     actOnStep: (releaseId, stepId, action) => ipcRenderer.invoke(channels.actOnPlanStep, releaseId, stepId, action),
-    moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay)
+    moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay),
+    costs: () => ipcRenderer.invoke(channels.releaseCosts)
   },
   promoClips: {
     state: (releaseId) => ipcRenderer.invoke(channels.promoClipsState, releaseId),
@@ -76,6 +77,11 @@ const api: ElyntApi = {
     tweak: (releaseId, stepId, draftId, note) => ipcRenderer.invoke(channels.tweakDraft, releaseId, stepId, draftId, note),
     edit: (draftId, text) => ipcRenderer.invoke(channels.editDraft, draftId, text),
     markUsed: (draftId) => ipcRenderer.invoke(channels.markDraftUsed, draftId)
+  },
+  reminders: {
+    settings: () => ipcRenderer.invoke(channels.reminderSettings),
+    saveSettings: (settings) => ipcRenderer.invoke(channels.saveReminderSettings, settings),
+    exportCalendar: (releaseId) => ipcRenderer.invoke(channels.exportPlanCalendar, releaseId)
   },
   checkIns: {
     list: (releaseId) => ipcRenderer.invoke(channels.listCheckIns, releaseId),
@@ -166,7 +172,21 @@ const api: ElyntApi = {
     generate: (request) => ipcRenderer.invoke(channels.generateVisions, request),
     getWorking: (trackId) => ipcRenderer.invoke(channels.getWorkingVision, trackId),
     saveWorking: (trackId, vision, from) => ipcRenderer.invoke(channels.saveWorkingVision, trackId, vision, from),
-    trackCost: (trackId) => ipcRenderer.invoke(channels.visionTrackCost, trackId)
+    trackCost: (trackId) => ipcRenderer.invoke(channels.visionTrackCost, trackId),
+    remix: (request) => ipcRenderer.invoke(channels.remixVision, request),
+    recordChoice: (trackId, choice) => ipcRenderer.invoke(channels.recordVisionChoice, trackId, choice),
+    choices: (trackId) => ipcRenderer.invoke(channels.listVisionChoices, trackId)
+  },
+  taste: {
+    get: () => ipcRenderer.invoke(channels.getTaste),
+    edit: (edits) => ipcRenderer.invoke(channels.editTaste, edits)
+  },
+  series: {
+    list: () => ipcRenderer.invoke(channels.listSeries),
+    create: (name) => ipcRenderer.invoke(channels.createSeries, name),
+    rename: (id, name) => ipcRenderer.invoke(channels.renameSeries, id, name),
+    remove: (id) => ipcRenderer.invoke(channels.removeSeries, id),
+    assign: (trackId, seriesId) => ipcRenderer.invoke(channels.assignSeries, trackId, seriesId)
   },
   helper: {
     status: () => ipcRenderer.invoke(channels.helperStatus),

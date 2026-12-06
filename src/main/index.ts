@@ -29,8 +29,11 @@ import { createReleaseStore } from './releases'
 import { createPromoClipStore } from './promo-clips'
 import { VIDEO_EXTENSIONS, type ClipRequestInput } from '../shared/promo-clips'
 import { createDraftStore } from './drafts/store'
+import { releaseCosts } from './release-costs'
 import { DRAFT_KINDS, type DraftKind } from '../shared/playbook'
 import { createCheckInStore } from './check-ins'
+import { createReminderService } from './reminders'
+import { createAppTray } from './tray'
 import type { CheckInKind } from '../shared/check-in'
 import type { PresetLevel } from '../shared/vision-history'
 import { createPresetStore, createVisionHistoryStore } from './vision-history'
@@ -53,7 +56,10 @@ import { askVisionNote } from './visualizer/vision-note'
 import type { VisionNoteRequest } from '../shared/vision-note'
 import { createVisionFlow } from './visions/flow'
 import { createVisionStore } from './visions/store'
-import type { VisionFlowRequest, WorkingVision } from '../shared/visions'
+import { createSeriesStore, createTasteStore, createVisionMemory } from './visions/memory'
+import type { TasteEdits } from '../shared/taste-profile'
+import type { VisionChoice } from '../shared/vision-choices'
+import type { VisionFlowRequest, VisionRemixRequest, WorkingVision } from '../shared/visions'
 import { loadSafeZones } from './safe-zones'
 
 const MIXDOWN_EXTENSIONS = ['wav', 'aif', 'aiff', 'flac', 'mp3']
@@ -119,6 +125,18 @@ function start(): void {
   const mixSetup = createMixSetupStore(db, tracks)
   const releases = createReleaseStore(db, { tracks, profile })
   const checkIns = createCheckInStore(db, { profile })
+  // Reminders (R10): the app lives in the tray, so they arrive with the window closed.
+  // The benchmark run skips the tray so it can quit on its own.
+  let mainWindow: BrowserWindow | null = null
+  const openWindow = (): BrowserWindow => {
+    mainWindow = createWindow()
+    mainWindow.on('closed', () => {
+      mainWindow = null
+    })
+    return mainWindow
+  }
+  const tray = bench ? null : createAppTray({ window: () => mainWindow, createWindow: openWindow })
+  const reminders = createReminderService(db, { releases, profile, notify: (r) => tray?.notify(r) })
   // Keys stay in the Windows credential vault (ADR 0001). Every Claude and Gemini call is costed in api_usage.
   const keys = createApiKeys(createCredentialVault())
   const usage = createUsageLog(db)
@@ -472,6 +490,9 @@ function start(): void {
   // The vision flow (V10): Claude writes three visions; each call is costed against the track.
   // With ELYNT_RECORD_CLAUDE_DIR set, every raw reply is also saved there, to replay in tests.
   const visionStore = createVisionStore(db)
+  // Memory across tracks (V19): the taste profile and series feed every new vision.
+  const taste = createTasteStore(db, () => visionStore.choices().map((c) => c.choice))
+  const seriesStore = createSeriesStore(db)
   const recordDir = process.env['ELYNT_RECORD_CLAUDE_DIR']
   const visionFlow = createVisionFlow({
     claude,
@@ -480,6 +501,7 @@ function start(): void {
     tracks,
     analysis: (trackId) => analysisStore.get(trackId)?.analysis ?? null,
     artistName: () => profile.get().artistName ?? '',
+    memory: createVisionMemory({ store: visionStore, tracks, taste, series: seriesStore }),
     onReply: recordDir
       ? (reply) => {
           mkdirSync(recordDir, { recursive: true })
@@ -502,6 +524,27 @@ function start(): void {
     return visionStore.saveWorking(trackId, vision, from)
   })
   ipcMain.handle(channels.visionTrackCost, (_event, trackId: number) => usage.totalCostUsd({ tool: 'visualizer', trackId }))
+  // Pick, remix and overrides (V11). Every choice is kept for the taste profile (V19).
+  ipcMain.handle(channels.remixVision, async (_event, request: VisionRemixRequest) => {
+    const result = await visionFlow.remix(request)
+    console.log(`Remix for track ${request.trackId}; Visualizer total for the track $${result.trackCostUsd.toFixed(3)}.`)
+    return result
+  })
+  ipcMain.handle(channels.recordVisionChoice, (_event, trackId: number, choice: VisionChoice) => {
+    if (!tracks.get(trackId)) throw new Error(`No track with id ${trackId}.`)
+    return visionStore.recordChoice(trackId, choice)
+  })
+  ipcMain.handle(channels.listVisionChoices, (_event, trackId?: number) => visionStore.choices(trackId))
+  ipcMain.handle(channels.getTaste, () => taste.get())
+  ipcMain.handle(channels.editTaste, (_event, edits: TasteEdits) => taste.edit(edits))
+  ipcMain.handle(channels.listSeries, () => seriesStore.list())
+  ipcMain.handle(channels.createSeries, (_event, name: string) => seriesStore.create(name))
+  ipcMain.handle(channels.renameSeries, (_event, id: number, name: string) => seriesStore.rename(id, name))
+  ipcMain.handle(channels.removeSeries, (_event, id: number) => seriesStore.remove(id))
+  ipcMain.handle(channels.assignSeries, (_event, trackId: number, seriesId: number | null) => {
+    if (!tracks.get(trackId)) throw new Error(`No track with id ${trackId}.`)
+    seriesStore.assign(trackId, seriesId)
+  })
 
   ipcMain.handle(channels.testAnthropicKey, async () => {
     try {
@@ -622,9 +665,6 @@ function start(): void {
     releases.setCadence(Number(releaseId), cadence)
   )
   ipcMain.handle(channels.openReleaseToday, (_event, releaseId: number) => releases.openToday(Number(releaseId)))
-  ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) =>
-    releases.actOnStep(Number(releaseId), String(stepId), parseStepAction(action))
-  )
   ipcMain.handle(channels.moveReleaseDay, (_event, releaseId: number, newDay: string) =>
     releases.moveReleaseDay(Number(releaseId), String(newDay))
   )
@@ -663,6 +703,14 @@ function start(): void {
   )
   ipcMain.handle(channels.editDraft, (_event, draftId: unknown, text: unknown) => drafts.edit(Number(draftId), String(text ?? '')))
   ipcMain.handle(channels.markDraftUsed, (_event, draftId: unknown) => drafts.markUsed(Number(draftId)))
+  // Ticking a step marks its drafts used (R6), which also teaches the voice from edited ones.
+  ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) => {
+    const parsed = parseStepAction(action)
+    const today = releases.actOnStep(Number(releaseId), String(stepId), parsed)
+    if (parsed.kind === 'done') drafts.markStepUsed(Number(releaseId), String(stepId))
+    return today
+  })
+  ipcMain.handle(channels.releaseCosts, () => releaseCosts({ releases, usage }))
 
   const visionHistory = createVisionHistoryStore(db)
   const presets = createPresetStore(db)
@@ -691,19 +739,39 @@ function start(): void {
     return result.canceled ? [] : result.filePaths
   })
 
+  ipcMain.handle(channels.reminderSettings, () => reminders.settings())
+  ipcMain.handle(channels.saveReminderSettings, (_event, input: unknown) => reminders.saveSettings(input))
+  ipcMain.handle(channels.exportPlanCalendar, async (event, releaseId: number) => {
+    const { fileName, text } = reminders.calendar(Number(releaseId))
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const options: Electron.SaveDialogOptions = {
+      title: 'Export the plan to your calendar',
+      defaultPath: join(app.getPath('documents'), fileName),
+      filters: [{ name: 'Calendar (iCalendar)', extensions: ['ics'] }]
+    }
+    const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return null
+    writeFileSync(result.filePath, text, 'utf8')
+    return result.filePath
+  })
+  tray?.start(reminders)
+
   app.on('will-quit', () => {
+    tray?.stop()
     for (const { watcher } of projectWatchers.values()) watcher.close()
     helper.stop()
     clearInterval(backupTimer)
     db.close()
   })
 
-  createWindow()
+  openWindow()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) openWindow()
   })
 }
 
+// With the tray running, closing the window only hides it, so this fires only when quitting
+// or when the tray could not start (the benchmark run).
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })

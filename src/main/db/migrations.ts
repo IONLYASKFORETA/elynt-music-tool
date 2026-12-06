@@ -317,6 +317,22 @@ export const migrations: Migration[] = [
     `
   },
   {
+    version: 17,
+    name: 'vision-choices',
+    // Pick, remix and overrides (V11): every pick, remix and light override Aden makes, as a
+    // VisionChoice JSON value, kept for the taste profile (V19) to learn from. Undo doesn't remove one.
+    sql: `
+      CREATE TABLE vision_choices (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        track_id   INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        kind       TEXT NOT NULL,
+        choice     TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX vision_choices_track ON vision_choices (track_id);
+    `
+  },
+  {
     version: 18,
     name: 'export queue',
     // The export queue (V17): videos waiting to render, oldest first, one at a time. Any tool can
@@ -422,6 +438,50 @@ export const migrations: Migration[] = [
         attached_at TEXT NOT NULL,
         PRIMARY KEY (release_id, step_id)
       );
+    `
+  },
+  {
+    version: 21,
+    name: 'reminders',
+    // The reminder service (R10). One row of settings (times are the owner's local HH:MM), and a
+    // log of the notifications already shown, by key, so a restart never shows one twice.
+    sql: `
+      CREATE TABLE reminder_settings (
+        id           INTEGER PRIMARY KEY CHECK (id = 1),
+        morning_time TEXT NOT NULL,
+        quiet_from   TEXT NOT NULL,
+        quiet_to     TEXT NOT NULL
+      );
+      CREATE TABLE reminders_sent (
+        key     TEXT PRIMARY KEY,
+        sent_at TEXT NOT NULL
+      );
+    `
+  },
+  {
+    version: 25,
+    name: 'taste profile and series',
+    // Memory across tracks (V19). The taste profile's learned lines are worked out from
+    // vision_choices each time; this one row keeps only Aden's edits: his own words, and the keys
+    // of learned lines he hid (JSON list). A series groups tracks (an EP) whose visions share a
+    // family look; a track is in at most one.
+    sql: `
+      CREATE TABLE taste_profile (
+        id         INTEGER PRIMARY KEY CHECK (id = 1),
+        own_words  TEXT NOT NULL DEFAULT '',
+        hidden     TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE series (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE track_series (
+        track_id  INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+        series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE
+      );
+      CREATE INDEX track_series_series ON track_series (series_id);
     `
   }
 ]

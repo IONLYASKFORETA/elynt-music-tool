@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Section, TrackAnalysis } from '../../shared/analysis'
-import { createClaudeClient, createUsageLog, type Transport, type UsageLog } from '../claude'
+import { createClaudeClient, createFakeClaudeClient, createUsageLog, type ClaudeJsonRequest, type Transport, type UsageLog } from '../claude'
 import { openSuiteDatabase, type SuiteDatabase } from '../db/database'
 import { createApiKeys } from '../keys/api-keys'
 import { createMemoryVault } from '../keys/key-vault'
 import { createTrackLibrary, type TrackLibrary } from '../tracks'
 import { createVisionFlow } from './flow'
+import { createSeriesStore, createTasteStore, createVisionMemory } from './memory'
 import { createVisionStore } from './store'
 
 const recorded = (name: string): unknown => JSON.parse(readFileSync(join(import.meta.dirname, 'recorded', name), 'utf8'))
@@ -114,6 +115,58 @@ describe('running the vision flow', () => {
 
     expect(set.questions.map((q) => q.id)).toEqual(['drop-mood'])
     expect(set.answers).toEqual({ 'drop-mood': 'dark' })
+  })
+
+  it('remixes a picked vision by a note into a fresh valid vision, recorded for the taste profile', async () => {
+    replies = [recorded('three-visions.json'), recorded('remix-note.json')]
+    const { set } = await flow().run({ trackId, brief: 'Mecha angels.', answers: {} })
+    const picked = set.visions[0]!
+    const { plan, trackCostUsd } = await flow().remix({ trackId, setId: set.id, plan: picked, note: 'colder, more chrome' })
+
+    expect(plan.name).toBe('Cold Seraph')
+    expect(plan.sections).toHaveLength(5)
+    expect(trackCostUsd).toBeCloseTo(0.4, 6)
+    const [recordedChoice] = createVisionStore(db).choices(trackId)
+    expect(recordedChoice!.choice).toMatchObject({
+      kind: 'remix-note',
+      setId: set.id,
+      note: 'colder, more chrome',
+      before: { name: 'Chrome Seraph' },
+      after: { name: 'Cold Seraph', palette: ['#02040a', '#dfe8ff', '#7fd6ff', '#9aa4b8'] }
+    })
+  })
+
+  it('refuses to remix from a set that belongs to another track', async () => {
+    replies = [recorded('three-visions.json')]
+    const { set } = await flow().run({ trackId, brief: '', answers: {} })
+    await expect(flow().remix({ trackId: trackId + 1, setId: set.id, plan: set.visions[0]!, note: 'x' })).rejects.toThrow()
+  })
+
+  it("gives Claude the taste profile and the series' family look from the stores", async () => {
+    const store = createVisionStore(db)
+    const taste = createTasteStore(db, () => store.choices().map((c) => c.choice))
+    const series = createSeriesStore(db)
+    const memory = createVisionMemory({ store, tracks, taste, series })
+    const claude = createFakeClaudeClient(recorded('three-visions.json') as object, recorded('three-visions.json') as object)
+    const run = createVisionFlow({ claude, usage, store, tracks, memory, analysis: () => analysis, artistName: () => 'Elynt' })
+
+    // An earlier track, in a series with this one, picked and remembered.
+    const earlierFile = join(dir, 'ANGEL 1.wav')
+    writeFileSync(earlierFile, '')
+    const earlier = tracks.addFromMixdown(earlierFile).id
+    const ep = series.create('ANGEL EP')
+    series.assign(earlier, ep.id)
+    series.assign(trackId, ep.id)
+    const first = await run.run({ trackId: earlier, brief: '', answers: {} })
+    const chosen = { from: { setId: first.set.id, index: 0 }, plan: first.set.visions[0]!, overrides: {} }
+    store.saveWorking(earlier, { sections: [], chosen }, chosen.from)
+    taste.edit({ ownWords: 'Never pink.', hidden: [] })
+
+    await run.run({ trackId, brief: '', answers: {} })
+    const prompt = (claude.calls[1] as ClaudeJsonRequest).prompt as string
+    expect(prompt).toContain('Never pink.')
+    expect(prompt).toContain('series "ANGEL EP"')
+    expect(prompt).toContain('"ANGEL 1": Chrome Seraph')
   })
 
   it('refuses a track that has no analysis yet', async () => {

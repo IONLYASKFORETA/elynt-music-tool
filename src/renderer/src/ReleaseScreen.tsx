@@ -1,5 +1,5 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useState } from 'react'
-import { DRAFT_SPECS, type Draft, type StepDrafts } from '../../shared/drafts'
+import { DRAFT_SPECS, draftBlanks, type Draft, type StepDrafts } from '../../shared/drafts'
 import { formatOffset, LANES, STEP_RULES, TAGS } from '../../shared/playbook'
 import type { Release, ReleaseToday, ReleaseWithPlan } from '../../shared/release'
 import { boardOf } from '../../shared/release-board'
@@ -29,6 +29,7 @@ import type { Track } from '../../shared/track'
 import { checkInKindOfStep } from '../../shared/check-in'
 import { CheckInForm } from './CheckInForm'
 import { PromoClips, showsPromoClips } from './PromoClips'
+import { ReminderSettingsPanel } from './ReminderSettingsPanel'
 
 function message(e: unknown): string {
   return String(e).replace(/^Error: Error invoking remote method '[^']+': (Error: )?/, '')
@@ -113,6 +114,7 @@ export function ReleaseScreen({ tracks }: { tracks: Track[] }) {
       ) : (
         <ReleasePlanView key={openId} releaseId={openId} />
       )}
+      <ReminderSettingsPanel />
     </div>
   )
 }
@@ -261,6 +263,15 @@ function ReleasePlanView({ releaseId }: { releaseId: number }) {
     if (ok) void run(() => window.elynt.releases.moveReleaseDay(releaseId, newDay)).then(() => setNewDay(''))
   }
 
+  const exportCalendar = async () => {
+    setError(null)
+    try {
+      await window.elynt.reminders.exportCalendar(releaseId)
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
   if (!data) return error ? <p className="error">{error}</p> : null
   const { release, plan } = data
   const view = todayView(plan, data.today)
@@ -291,6 +302,12 @@ function ReleasePlanView({ releaseId }: { releaseId: number }) {
               Move
             </button>
           </label>
+          <button
+            title="Writes every dated step to an .ics file for your phone's calendar. Export again after changes."
+            onClick={() => void exportCalendar()}
+          >
+            Export to calendar
+          </button>
         </div>
       </header>
       {error && <p className="error">{error}</p>}
@@ -563,7 +580,7 @@ function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
     return () => {
       live = false
     }
-  }, [releaseId, s.stepId])
+  }, [releaseId, s.stepId, s.status])
   const plan = useContext(PlanContext)
   const checkInKind = checkInKindOfStep(s.stepId)
   const budget = plan ? stepBudget(plan, s.stepId) : null
@@ -782,7 +799,17 @@ function DraftCard({
   return (
     <div className="draft">
       {editing === null ? (
-        <p className="draft-text">{d.text}</p>
+        <p className="draft-text">
+          {draftBlanks(d.text).map((piece, i) =>
+            piece.blank ? (
+              <mark key={i} className="draft-blank" title="Fill this in yourself">
+                {piece.text}
+              </mark>
+            ) : (
+              piece.text
+            )
+          )}
+        </p>
       ) : (
         <textarea value={editing} rows={5} onChange={(e) => setEditing(e.target.value)} />
       )}

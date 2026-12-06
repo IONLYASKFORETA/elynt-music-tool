@@ -61,7 +61,8 @@ const api: ElyntApi = {
     setCadence: (releaseId, cadence) => ipcRenderer.invoke(channels.setReleaseCadence, releaseId, cadence),
     openToday: (releaseId) => ipcRenderer.invoke(channels.openReleaseToday, releaseId),
     actOnStep: (releaseId, stepId, action) => ipcRenderer.invoke(channels.actOnPlanStep, releaseId, stepId, action),
-    moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay)
+    moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay),
+    costs: () => ipcRenderer.invoke(channels.releaseCosts)
   },
   drafts: {
     openStep: (releaseId, stepId) => ipcRenderer.invoke(channels.openStepDrafts, releaseId, stepId),

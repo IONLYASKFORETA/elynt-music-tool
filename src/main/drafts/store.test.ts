@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ClaudeError, createFakeClaudeClient, type ClaudeJsonRequest, type ClaudeRequest } from '../claude'
 import { NEEDS_INTERNET } from '../../shared/drafts'
-import { emptyProfile } from '../../shared/profile'
+import { emptyProfile, MAX_VOICE_EXAMPLES } from '../../shared/profile'
 import { openSuiteDatabase, type SuiteDatabase } from '../db/database'
 import { createProfileStore, type ProfileStore } from '../profile'
 import { createReleaseStore, type ReleaseStore } from '../releases'
@@ -212,5 +212,106 @@ describe('draft actions', () => {
 
     const pitchCall = claude.calls.find((c) => !isCoaching(c) && asks(c, 'spotify pitch'))!
     expect(String(pitchCall.prompt)).toContain('My own words about the drive home.')
+  })
+})
+
+/** Answers every kind with as many options as asked for, each passing the rule check. */
+function anyKindClaude() {
+  return createFakeClaudeClient((r) => {
+    if (isCoaching(r)) return { why: 'w', how: 'h' }
+    const count = Number(/exactly (\d+) string/.exec(String(r.prompt))?.[1] ?? 1)
+    return { options: Array.from({ length: count }, (_, i) => `Hi [Name], option ${i + 1} #techno`) }
+  })
+}
+
+describe('every draft kind on its step (R6)', () => {
+  it('writes 3 caption and 3 hook options on a teaser step', async () => {
+    const opened = await store(anyKindClaude()).openStep(releaseId, 'start-teasers')
+    expect(opened.problem).toBeNull()
+    expect(opened.drafts.map((d) => [d.kind, d.option])).toEqual([
+      ['caption', 0],
+      ['caption', 1],
+      ['caption', 2],
+      ['video-hook', 0],
+      ['video-hook', 1],
+      ['video-hook', 2]
+    ])
+  })
+
+  it('writes both bios and the emails on their steps', async () => {
+    const s = store(anyKindClaude())
+    expect((await s.openStep(releaseId, 'refresh-profile')).drafts.map((d) => d.kind)).toEqual(['bio-short', 'bio-long'])
+    expect((await s.openStep(releaseId, 'blog-emails')).drafts.map((d) => d.kind)).toEqual(['curator-email', 'blog-email'])
+  })
+})
+
+describe('used drafts and voice learning (R6)', () => {
+  it('ticking a step marks its drafts used', async () => {
+    const s = store(anyKindClaude())
+    await s.openStep(releaseId, 'labelradar-demo')
+    const used = s.markStepUsed(releaseId, 'labelradar-demo')
+    expect(used.map((d) => [d.kind, d.used])).toEqual([['labelradar-note', true]])
+    expect((await s.openStep(releaseId, 'labelradar-demo')).drafts.every((d) => d.used)).toBe(true)
+  })
+
+  it('ticking a step marks only the edited option used when one was edited, and keeps a copied one', async () => {
+    const s = store(anyKindClaude())
+    const opened = await s.openStep(releaseId, 'start-teasers')
+    const captions = opened.drafts.filter((d) => d.kind === 'caption')
+    const hooks = opened.drafts.filter((d) => d.kind === 'video-hook')
+    s.edit(captions[1]!.id, 'my own words #techno')
+    s.markUsed(hooks[2]!.id)
+
+    s.markStepUsed(releaseId, 'start-teasers')
+
+    const after = (await s.openStep(releaseId, 'start-teasers')).drafts
+    expect(after.filter((d) => d.used).map((d) => [d.kind, d.option])).toEqual([
+      ['caption', 1],
+      ['video-hook', 2]
+    ])
+  })
+
+  it('an edited draft that gets copied becomes a voice example, once', async () => {
+    const s = store(anyKindClaude())
+    const [draft] = (await s.openStep(releaseId, 'labelradar-demo')).drafts
+    s.edit(draft!.id, 'My own LabelRadar note.')
+
+    s.markUsed(draft!.id)
+    s.markUsed(draft!.id)
+
+    expect(profile.get().voice.examples).toEqual(['My own LabelRadar note.'])
+  })
+
+  it('an unedited draft that gets used is not a voice example', async () => {
+    const s = store(anyKindClaude())
+    const [draft] = (await s.openStep(releaseId, 'labelradar-demo')).drafts
+    s.markUsed(draft!.id)
+    s.markStepUsed(releaseId, 'labelradar-demo')
+    expect(profile.get().voice.examples).toEqual([])
+  })
+
+  it('an edited draft used by ticking its step, or edited after copying, becomes a voice example', async () => {
+    const s = store(anyKindClaude())
+    const [short, long] = (await s.openStep(releaseId, 'refresh-profile')).drafts
+    s.edit(short!.id, 'Elynt makes melodic techno.')
+    s.markStepUsed(releaseId, 'refresh-profile')
+    s.edit(long!.id, 'Elynt makes melodic techno for late drives.')
+
+    expect(profile.get().voice.examples).toEqual(['Elynt makes melodic techno.', 'Elynt makes melodic techno for late drives.'])
+  })
+
+  it('when the examples are full, the oldest learned one goes and the owner’s first five stay', async () => {
+    const own = Array.from({ length: MAX_VOICE_EXAMPLES }, (_, i) => `example ${i}`)
+    profile.save({ ...profile.get(), voice: { ...profile.get().voice, examples: own } })
+    const s = store(anyKindClaude())
+    const [draft] = (await s.openStep(releaseId, 'labelradar-demo')).drafts
+    s.edit(draft!.id, 'Learned.')
+    s.markUsed(draft!.id)
+
+    const examples = profile.get().voice.examples
+    expect(examples).toHaveLength(MAX_VOICE_EXAMPLES)
+    expect(examples.slice(0, 5)).toEqual(own.slice(0, 5))
+    expect(examples).not.toContain('example 5')
+    expect(examples.at(-1)).toBe('Learned.')
   })
 })

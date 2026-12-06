@@ -13,7 +13,7 @@ import type { MixProject, MixProjectChangeEvent } from './mix-project'
 import type { CoverArt, MediaItem } from './media'
 import type { MixSetup } from './mix-setup'
 import type { ArtistProfile } from './profile'
-import type { Release, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
+import type { Release, ReleaseCost, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
 import type { Cadence } from './release-plan'
 import type { StepAction } from './release-plan-actions'
 import type { Draft, StepDrafts } from './drafts'
@@ -91,6 +91,8 @@ export interface ElyntApi {
     actOnStep(releaseId: number, stepId: string, action: StepAction): Promise<ReleaseToday>
     /** Moves release day; every step shifts and done steps stay done. */
     moveReleaseDay(releaseId: number, newDay: string): Promise<ReleaseToday>
+    /** The running Claude API cost of every release, newest first, for Settings. */
+    costs(): Promise<ReleaseCost[]>
   }
   /** Release Assistant drafts (R5): written by Claude on the step that uses them, when it is first opened. */
   drafts: {
@@ -101,7 +103,7 @@ export interface ElyntApi {
     tweak(releaseId: number, stepId: string, draftId: number, note: string): Promise<StepDrafts>
     /** Saves the owner's own text; the rule check's breaks come back as warnings. */
     edit(draftId: number, text: string): Promise<Draft>
-    /** Marks a draft used, when the owner copies it. */
+    /** Marks a draft used, when the owner copies it. Ticking a step marks its drafts used too. */
     markUsed(draftId: number): Promise<Draft>
   }
   /** Release Assistant check-ins: the release-day baseline, R+7 and R+28. */
@@ -306,6 +308,7 @@ export const channels = {
   openReleaseToday: 'releases:open-today',
   actOnPlanStep: 'releases:act-on-step',
   moveReleaseDay: 'releases:move-release-day',
+  releaseCosts: 'releases:costs',
   openStepDrafts: 'drafts:open-step',
   regenerateDraft: 'drafts:regenerate',
   tweakDraft: 'drafts:tweak',

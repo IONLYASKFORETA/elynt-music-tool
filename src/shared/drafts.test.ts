@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { checkDraft, DRAFT_SPECS, type DraftFacts } from './drafts'
+import { checkDraft, DRAFT_SPECS, draftBlanks, type DraftFacts } from './drafts'
+import { DRAFT_KINDS } from './playbook'
 
 const facts: DraftFacts = {
   trackTitle: 'Neon Rain',
@@ -63,5 +64,68 @@ describe('draft rule check', () => {
   it('explains each break in plain words', () => {
     const [b] = checkDraft('spotify-pitch', 'a'.repeat(510), facts)
     expect(b!.message).toMatch(/510 characters.*500/)
+  })
+})
+
+describe('every draft kind (R6)', () => {
+  it('has a spec: 3 options on the fast tier for captions and hooks, 1 option for everything else', () => {
+    for (const kind of DRAFT_KINDS) {
+      const spec = DRAFT_SPECS[kind]
+      expect(spec, kind).toBeDefined()
+      const multi = kind === 'caption' || kind === 'video-hook'
+      expect(spec!.options, kind).toBe(multi ? 3 : 1)
+      if (multi) expect(spec!.tier, kind).toBe('fast')
+    }
+  })
+
+  it('holds a caption to 1 to 5 hashtags', () => {
+    expect(rules('caption', 'out friday. pre-save in bio #melodictechno #techno')).toEqual([])
+    expect(rules('caption', 'out friday. pre-save in bio')).toEqual(['hashtags'])
+    expect(rules('caption', 'out friday #a #b #c #d #e #f')).toEqual(['hashtags'])
+  })
+
+  it('holds every kind to its own length limit', () => {
+    expect(DRAFT_SPECS['bio-long']!.maxChars).toBe(1500)
+    expect(DRAFT_SPECS['caption']!.maxChars).toBe(2200)
+    expect(rules('bio-short', 'a'.repeat(DRAFT_SPECS['bio-short']!.maxChars + 1))).toEqual(['too-long'])
+    expect(rules('video-hook', 'a'.repeat(DRAFT_SPECS['video-hook']!.maxChars + 1))).toEqual(['too-long'])
+  })
+
+  it('needs emails to leave the recipient’s name as a blank', () => {
+    const good = 'Hi [Name],\n\nI think "Neon Rain" fits [Playlist]. Out January 15.\n\nThanks, Elynt'
+    for (const kind of ['curator-email', 'blog-email', 'dj-promo-email'] as const) {
+      expect(rules(kind, good), kind).toEqual([])
+      expect(rules(kind, 'Hi there, my new track is out January 15.'), kind).toEqual(['blanks'])
+      expect(rules(kind, 'Hi Sarah,\n\nMy new track fits [Playlist].'), kind).toEqual(['blanks'])
+    }
+    // Only emails need blanks.
+    expect(rules('labelradar-note', 'A melodic techno single for your label.')).toEqual([])
+  })
+
+  it('lets an email ask for a placement without counting it as an invented one', () => {
+    const ask = 'Hi [Name], I’d love for it to be added to [Playlist], or to get featured on [Blog].'
+    expect(rules('curator-email', ask)).toEqual([])
+    expect(rules('curator-email', 'Hi [Name], it was added to Mint last month.')).toEqual(['invented-fact'])
+  })
+
+  it('runs the shared rules on every kind', () => {
+    for (const kind of DRAFT_KINDS) {
+      expect(rules(kind, 'Hi [Name], a banger #techno'), kind).toContain('never-say')
+      expect(rules(kind, 'Hi [Name], I will pay for playlist placement #techno'), kind).toContain('payment')
+      expect(rules(kind, 'Hi [Name], already at 50,000 streams #techno'), kind).toContain('invented-fact')
+    }
+  })
+})
+
+describe('draftBlanks', () => {
+  it('splits a draft into text and highlighted blanks', () => {
+    expect(draftBlanks('Hi [Name], it fits [Playlist].')).toEqual([
+      { text: 'Hi ', blank: false },
+      { text: '[Name]', blank: true },
+      { text: ', it fits ', blank: false },
+      { text: '[Playlist]', blank: true },
+      { text: '.', blank: false }
+    ])
+    expect(draftBlanks('No blanks here.')).toEqual([{ text: 'No blanks here.', blank: false }])
   })
 })

@@ -27,6 +27,7 @@ import { createMixSetupStore } from './mix-setup'
 import { createProfileStore } from './profile'
 import { createReleaseStore } from './releases'
 import { createDraftStore } from './drafts/store'
+import { releaseCosts } from './release-costs'
 import { DRAFT_KINDS, type DraftKind } from '../shared/playbook'
 import { createCheckInStore } from './check-ins'
 import { createReminderService } from './reminders'
@@ -617,9 +618,6 @@ function start(): void {
     releases.setCadence(Number(releaseId), cadence)
   )
   ipcMain.handle(channels.openReleaseToday, (_event, releaseId: number) => releases.openToday(Number(releaseId)))
-  ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) =>
-    releases.actOnStep(Number(releaseId), String(stepId), parseStepAction(action))
-  )
   ipcMain.handle(channels.moveReleaseDay, (_event, releaseId: number, newDay: string) =>
     releases.moveReleaseDay(Number(releaseId), String(newDay))
   )
@@ -658,6 +656,14 @@ function start(): void {
   )
   ipcMain.handle(channels.editDraft, (_event, draftId: unknown, text: unknown) => drafts.edit(Number(draftId), String(text ?? '')))
   ipcMain.handle(channels.markDraftUsed, (_event, draftId: unknown) => drafts.markUsed(Number(draftId)))
+  // Ticking a step marks its drafts used (R6), which also teaches the voice from edited ones.
+  ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) => {
+    const parsed = parseStepAction(action)
+    const today = releases.actOnStep(Number(releaseId), String(stepId), parsed)
+    if (parsed.kind === 'done') drafts.markStepUsed(Number(releaseId), String(stepId))
+    return today
+  })
+  ipcMain.handle(channels.releaseCosts, () => releaseCosts({ releases, usage }))
 
   const visionHistory = createVisionHistoryStore(db)
   const presets = createPresetStore(db)

@@ -299,5 +299,36 @@ export const migrations: Migration[] = [
         picked_at TEXT NOT NULL
       );
     `
+  },
+  {
+    version: 19,
+    name: 'drafts and step coaching',
+    // Release Assistant drafts (R5): text Claude writes on the step that first uses it, which the
+    // owner copies, edits, regenerates or tweaks. Release-wide kinds (the track description, the
+    // Spotify pitch) keep one set per release whichever step wrote them. Coaching is Claude's
+    // tailored Why and How for a step, written once when the step is first opened.
+    sql: `
+      CREATE TABLE drafts (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        release_id   INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+        step_id      TEXT NOT NULL,                 -- the playbook step it was written on
+        kind         TEXT NOT NULL,                 -- a playbook draft kind
+        option_index INTEGER NOT NULL DEFAULT 0,    -- 0 to 2 for kinds offered as 3 options
+        text         TEXT NOT NULL,
+        used         INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1)),
+        edited       INTEGER NOT NULL DEFAULT 0 CHECK (edited IN (0, 1)),
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+      );
+      CREATE INDEX drafts_release ON drafts (release_id, kind, step_id);
+      CREATE TABLE step_coaching (
+        release_id INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+        step_id    TEXT NOT NULL,
+        why        TEXT NOT NULL,
+        how        TEXT NOT NULL,
+        written_at TEXT NOT NULL,
+        PRIMARY KEY (release_id, step_id)
+      );
+    `
   }
 ]

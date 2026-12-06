@@ -35,7 +35,8 @@ afterEach(() => {
 })
 
 const isCoaching = (r: ClaudeRequest) => Boolean(((r as ClaudeJsonRequest).schema?.properties as Record<string, unknown>)?.why)
-const asks = (r: ClaudeRequest, what: string) => String(r.prompt).toLowerCase().includes(what)
+/** Whether a request writes (or rewrites) this kind, not merely mentions it. */
+const asks = (r: ClaudeRequest, what: string) => new RegExp(`(write one|rewrite this) ${what}`).test(String(r.prompt).toLowerCase())
 
 /** Answers coaching, track description and pitch requests; `texts` can be changed between calls. */
 function fakeClaude(texts = { description: 'A track about the drive home.', pitch: 'Late-night melodic techno for the drive home.' }) {

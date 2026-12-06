@@ -26,6 +26,8 @@ export interface WriterDeps {
   claude: ClaudeClient
   /** Tweak an existing draft with the owner's note ("shorter", "more hype") instead of writing afresh. */
   tweak?: { text: string; note: string }
+  /** Sees every raw reply, so ELYNT_RECORD_CLAUDE_DIR can save them to replay in tests. */
+  onReply?: (kind: DraftKind | 'coaching', reply: unknown) => void
 }
 
 /** A draft that breaks a rule is written again this many times in all before it is rejected. */
@@ -50,10 +52,12 @@ const COACHING_SCHEMA = {
  * rule check before it is returned; a set that breaks a rule is written again with the breaks
  * named, and rejected (ClaudeError 'bad-output') after MAX_ATTEMPTS. Claude errors pass through.
  */
-export async function writeDraft(kind: DraftKind, context: DraftContext, { claude, tweak }: WriterDeps): Promise<string[]> {
+export async function writeDraft(kind: DraftKind, context: DraftContext, { claude, tweak, onReply }: WriterDeps): Promise<string[]> {
   const spec = DRAFT_SPECS[kind]
   if (!spec) throw new Error(`The draft writer doesn't write "${kind}" drafts yet`)
   const facts = draftFacts(context)
+  // A tweak rewrites one option; a fresh draft writes every option the kind offers.
+  const count = tweak ? 1 : spec.options
   const task = tweak
     ? [
         `Rewrite this ${spec.name.toLowerCase()} following the artist's note. Keep everything else that works.`,
@@ -63,8 +67,8 @@ export async function writeDraft(kind: DraftKind, context: DraftContext, { claud
     : `Write ${spec.options === 1 ? 'one' : `${spec.options} different options for the`} ${spec.name.toLowerCase()}. ${spec.brief}`
   const base = [
     task,
-    `Limit: at most ${spec.maxChars} characters${spec.options > 1 ? ' per option' : ''}.`,
-    `Reply with "options": a list of exactly ${spec.options} string${spec.options > 1 ? 's' : ''}, the text only.`
+    `Limit: at most ${spec.maxChars} characters${count > 1 ? ' per option' : ''}.`,
+    `Reply with "options": a list of exactly ${count} string${count > 1 ? 's' : ''}, the text only.`
   ].join('\n')
 
   let lastBreaks: string[] = []
@@ -82,9 +86,10 @@ export async function writeDraft(kind: DraftKind, context: DraftContext, { claud
       releaseId: context.releaseId,
       trackId: context.trackId
     })
+    onReply?.(kind, reply)
     const options = Array.isArray(reply?.options) ? reply.options.map((o) => String(o).trim()) : []
-    if (options.length !== spec.options) {
-      lastBreaks = [`Reply with exactly ${spec.options} option${spec.options > 1 ? 's' : ''}; you sent ${options.length}.`]
+    if (options.length !== count) {
+      lastBreaks = [`Reply with exactly ${count} option${count > 1 ? 's' : ''}; you sent ${options.length}.`]
       continue
     }
     const breaks = options.flatMap((o) => checkDraft(kind, o, facts).map((b) => quoteBreak(b, options.length > 1 ? o : null)))
@@ -101,7 +106,7 @@ export async function writeDraft(kind: DraftKind, context: DraftContext, { claud
  * Tailors a step's fixed Why and How to the artist and the track, in a sentence or two each.
  * Returns null (show the fixed text) when the coaching keeps breaking a rule. Claude errors pass through.
  */
-export async function coachStep(context: DraftContext, { claude }: Pick<WriterDeps, 'claude'>): Promise<StepCoaching | null> {
+export async function coachStep(context: DraftContext, { claude, onReply }: Pick<WriterDeps, 'claude' | 'onReply'>): Promise<StepCoaching | null> {
   const facts = draftFacts(context)
   const { step } = context
   const ask = [
@@ -124,6 +129,7 @@ export async function coachStep(context: DraftContext, { claude }: Pick<WriterDe
       releaseId: context.releaseId,
       trackId: context.trackId
     })
+    onReply?.('coaching', reply)
     const why = String(reply?.why ?? '').trim()
     const how = String(reply?.how ?? '').trim()
     const breaks = [why, how].flatMap((t) =>

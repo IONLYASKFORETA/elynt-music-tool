@@ -169,6 +169,11 @@ export function ProfileScreen() {
             value={profile.audience.spotifyMonthlyListeners}
             onChange={(v) => change({ ...profile, audience: { ...profile.audience, spotifyMonthlyListeners: v } })}
           />
+          <NumberField
+            label="Spotify streams, last 28 days"
+            value={profile.audience.spotifyStreamsLast28Days ?? null}
+            onChange={(v) => change({ ...profile, audience: { ...profile.audience, spotifyStreamsLast28Days: v } })}
+          />
           {PLATFORMS.map((p) => (
             <NumberField
               key={p.id}

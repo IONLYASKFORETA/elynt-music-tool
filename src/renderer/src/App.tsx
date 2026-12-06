@@ -3,13 +3,18 @@ import type { AudioProbe, HelperStatus } from '../../shared/helper'
 import type { Track } from '../../shared/track'
 import type { BenchConfig } from '../../shared/bench'
 import { BenchRunner } from './visualizer/BenchRunner'
-import { Preview } from './visualizer/Preview'
+import { VisualizerTrack } from './visualizer/VisualizerTrack'
 import { AnalysisStrip } from './visualizer/AnalysisStrip'
 import { ApiKeysPanel } from './ApiKeysPanel'
 import { BackupSettings } from './BackupSettings'
+import { ReleaseCostSettings } from './ReleaseCostSettings'
+import { LiveSetTree } from './LiveSetTree'
+import { MixProjectPanel } from './MixProjectPanel'
 import { MixSetupScreen } from './MixSetupScreen'
 import { ProfileScreen } from './ProfileScreen'
+import { ReleaseScreen } from './ReleaseScreen'
 import { TrackStems } from './TrackStems'
+import { useExportQueueRunner } from './visualizer/export-queue-runner'
 
 const TOOLS = [
   { id: 'visualizer', name: 'Visualizer', nav: 'Visualizer', blurb: 'Turn a track into reactive visuals and render the video.' },
@@ -34,6 +39,8 @@ export function App() {
 }
 
 function Suite() {
+  // The export queue renders in the background whichever tool is showing (V17).
+  useExportQueueRunner()
   const [active, setActive] = useState<View>('visualizer')
   const [tracks, setTracks] = useState<Track[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -114,6 +121,7 @@ function Suite() {
           </header>
           <ApiKeysPanel />
           <BackupSettings />
+          <ReleaseCostSettings />
         </main>
       ) : (
         <main className="tool">
@@ -129,8 +137,13 @@ function Suite() {
 
           {error && <p className="error">{error}</p>}
 
-          {active === 'visualizer' && pickedTrack && <Preview key={pickedTrack.id} track={pickedTrack} />}
+          {active === 'visualizer' && pickedTrack && (
+            <VisualizerTrack key={pickedTrack.id} track={pickedTrack} onRenamed={() => void refresh().catch((e: unknown) => setError(String(e)))} />
+          )}
           {active === 'mix-master' && pickedTrack && <MixSetupScreen key={pickedTrack.id} track={pickedTrack} />}
+          {active === 'mix-master' && pickedTrack && <MixProjectPanel key={`project-${pickedTrack.id}`} track={pickedTrack} />}
+          {active === 'mix-master' && pickedTrack && <LiveSetTree key={`live-set-${pickedTrack.id}`} />}
+          {active === 'release' && <ReleaseScreen tracks={tracks} />}
 
           <h2>{picks && tracks.length > 0 ? `Tracks · pick one to ${active === 'visualizer' ? 'preview' : 'open'}` : 'Tracks'}</h2>
           {tracks.length === 0 ? (

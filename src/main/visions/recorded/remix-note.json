@@ -1,0 +1,231 @@
+{
+ "vision": {
+  "name": "Cold Seraph",
+  "concept": "A frozen chrome angel over a black city, all ice and mirror.",
+  "palette": [
+   "#02040a",
+   "#dfe8ff",
+   "#7fd6ff",
+   "#9aa4b8"
+  ],
+  "motifs": [
+   "chrome wings",
+   "halo sigil",
+   "falling feathers of light"
+  ],
+  "sections": [
+   {
+    "section": 0,
+    "look": "cold chrome breathing in the dark",
+    "layers": [
+     {
+      "kind": "ground",
+      "reactsTo": "energy",
+      "strength": 0.4,
+      "params": {
+       "hueSpeed": 0.6,
+       "lift": 0.04
+      }
+     },
+     {
+      "kind": "chrome",
+      "reactsTo": "snare",
+      "strength": 0.4,
+      "params": {
+       "size": 0.3,
+       "spikes": 0.05,
+       "film": 0.7,
+       "flow": 1.5
+      }
+     },
+     {
+      "kind": "posterType",
+      "reactsTo": "downbeat",
+      "strength": 0.5,
+      "params": {
+       "chrome": 0.6,
+       "glitch": 0.2
+      }
+     },
+     {
+      "kind": "finish",
+      "reactsTo": "energy",
+      "strength": 0.5,
+      "params": {
+       "grain": 0.15,
+       "scanlines": 0.2,
+       "vignette": 0.7,
+       "energyResponse": 0.6
+      }
+     }
+    ]
+   },
+   {
+    "section": 1,
+    "look": "the metal tightens and spikes",
+    "layers": [
+     {
+      "kind": "chrome",
+      "reactsTo": "snare",
+      "strength": 0.7,
+      "params": {
+       "size": 0.45,
+       "spikes": 0.35,
+       "film": 0.6,
+       "flow": 4
+      }
+     },
+     {
+      "kind": "colorBleed",
+      "reactsTo": "kickSnare",
+      "strength": 0.5,
+      "params": {
+       "drip": 0.2,
+       "smear": 4,
+       "tint": 0.6,
+       "growth": 1,
+       "band": 0.3
+      }
+     },
+     {
+      "kind": "posterFrame",
+      "reactsTo": "drop",
+      "strength": 0.4,
+      "params": {
+       "columns": 4,
+       "rows": 3,
+       "weight": 0.3,
+       "marks": 1,
+       "logo": 0.8,
+       "opacity": 0.4
+      }
+     }
+    ]
+   },
+   {
+    "section": 2,
+    "look": "pillars slam, the seraph cracks open",
+    "layers": [
+     {
+      "kind": "lightPillar",
+      "reactsTo": "dropDownbeat",
+      "strength": 1,
+      "params": {
+       "fire": 0,
+       "count": 5,
+       "width": 14,
+       "bloom": 0.8
+      }
+     },
+     {
+      "kind": "chrome",
+      "reactsTo": "snare",
+      "strength": 0.9,
+      "params": {
+       "size": 0.6,
+       "spikes": 0.6,
+       "film": 0.8,
+       "flow": 6
+      }
+     },
+     {
+      "kind": "glitch",
+      "reactsTo": "dropDownbeat",
+      "strength": 0.8,
+      "params": {
+       "amount": 0.08,
+       "block": 64,
+       "split": 6,
+       "drag": 0.2,
+       "mosh": 0.3
+      }
+     },
+     {
+      "kind": "colorBleed",
+      "reactsTo": "kickSnare",
+      "strength": 0.8,
+      "params": {
+       "drip": 0.35,
+       "smear": 8,
+       "tint": 0.4,
+       "growth": 0.5,
+       "band": 1
+      }
+     },
+     {
+      "kind": "posterType",
+      "reactsTo": "downbeat",
+      "strength": 0.7,
+      "params": {
+       "chrome": 0.8,
+       "glitch": 0.7
+      }
+     }
+    ]
+   },
+   {
+    "section": 3,
+    "look": "floating fragments, held breath",
+    "layers": [
+     {
+      "kind": "ground",
+      "reactsTo": "energy",
+      "strength": 0.3,
+      "params": {
+       "hueSpeed": 0.3,
+       "lift": 0.08
+      }
+     },
+     {
+      "kind": "chrome",
+      "reactsTo": "energy",
+      "strength": 0.3,
+      "params": {
+       "size": 0.25,
+       "spikes": 0,
+       "film": 0.9,
+       "flow": 1
+      }
+     }
+    ]
+   },
+   {
+    "section": 4,
+    "look": "the halo fades to a single line",
+    "layers": [
+     {
+      "kind": "posterFrame",
+      "reactsTo": "drop",
+      "strength": 0.2,
+      "params": {
+       "columns": 2,
+       "rows": 1,
+       "weight": 0.2,
+       "marks": 0.6,
+       "logo": 1,
+       "opacity": 0.5
+      }
+     },
+     {
+      "kind": "posterType",
+      "reactsTo": "downbeat",
+      "strength": 0.4,
+      "params": {
+       "chrome": 0.4,
+       "glitch": 0.1
+      }
+     }
+    ]
+   }
+  ],
+  "drop": {
+   "lands": "Five white-hot pillars slam down on the first downbeat while the chrome spikes and tears.",
+   "intensity": 0.85
+  },
+  "type": {
+   "treatment": "Huge condensed title centred, katakana stacked beside it, crop marks at the corners.",
+   "words": "",
+   "katakana": true
+  }
+ }
+}

@@ -139,9 +139,78 @@ def stems_split(params: dict[str, Any], progress: Progress) -> dict[str, Any]:
     return split_stems(params, progress)
 
 
+def image_generate(params: dict[str, Any], progress: Progress) -> dict[str, Any]:
+    """Generates one subject image on the GPU (FLUX.2 klein 4B) and writes it as a PNG at outPath."""
+    from .images import generate_image  # here, so the helper starts even if the image stack is missing
+
+    return generate_image(params, progress)
+
+
+def liveset_read(params: dict[str, Any], _progress: Progress) -> dict[str, Any]:
+    """The Live Set reader (M1): Live tracks, routing, mixer and device chains of an .als file."""
+    path = params.get("path")
+    if not isinstance(path, str) or not path:
+        raise HelperError("bad_request", "path is required")
+    if not os.path.isfile(path):
+        raise HelperError("file_not_found", f"no file at {path}")
+
+    from .live_set import NotALiveSet, read_live_set
+
+    try:
+        return read_live_set(path)
+    except NotALiveSet as e:
+        raise HelperError("unreadable_live_set", str(e)) from e
+
+
+def mix_analyze(params: dict[str, Any], progress: Progress) -> dict[str, Any]:
+    """The Mix & Master analyze call (M4): measures the mixdown and references and runs the checks."""
+    live_set_path = params.get("liveSetPath")
+    folder = params.get("bouncesFolder")
+    mixdown = params.get("mixdown")
+    references = params.get("references") or []
+    targets = params.get("targets") or {}
+    sections = params.get("sections")
+    if not all(isinstance(v, str) and v for v in (live_set_path, folder, mixdown)):
+        raise HelperError("bad_request", "liveSetPath, bouncesFolder and mixdown are required")
+    if not isinstance(references, list) or not all(isinstance(r, str) for r in references):
+        raise HelperError("bad_request", "references must be a list of paths")
+    if not isinstance(targets, dict) or (sections is not None and not isinstance(sections, list)):
+        raise HelperError("bad_request", "targets must be an object and sections a list")
+    stems = params.get("stems") or []
+    if not isinstance(stems, list) or not all(
+        isinstance(s, dict) and isinstance(s.get("file"), str) and s["file"] and isinstance(s.get("liveTrack"), (str, type(None)))
+        for s in stems
+    ):
+        raise HelperError("bad_request", "stems must be a list of {file, liveTrack}")
+    stems = [{**s, "path": os.path.join(folder, s["file"])} for s in stems]
+    mixdown_path = os.path.join(folder, mixdown)
+    for path in [live_set_path, mixdown_path, *references, *(s["path"] for s in stems)]:
+        if not os.path.isfile(path):
+            raise HelperError("file_not_found", f"no file at {path}")
+
+    from .live_set import NotALiveSet, read_live_set
+    from .mix import AudioReadError, SilentAudio, analyze_mix
+
+    try:
+        live_set = read_live_set(live_set_path)
+    except NotALiveSet as e:
+        raise HelperError("unreadable_live_set", str(e)) from e
+    try:
+        return analyze_mix(
+            live_set, mixdown_path, references, targets, sections, bool(params.get("crossCheck")), progress, stems
+        )
+    except AudioReadError as e:
+        raise HelperError("unreadable_audio", str(e)) from e
+    except SilentAudio as e:
+        raise HelperError("silent_audio", str(e)) from e
+
+
 METHODS: dict[str, Handler] = {
     "helper.info": helper_info,
     "audio.probe": audio_probe,
+    "image.generate": image_generate,
+    "liveset.read": liveset_read,
+    "mix.analyze": mix_analyze,
     "stems.split": stems_split,
     "track.analyze": track_analyze,
 }

@@ -395,5 +395,33 @@ export const migrations: Migration[] = [
         PRIMARY KEY (release_id, step_id)
       );
     `
+  },
+  {
+    version: 22,
+    name: 'promo clips',
+    // Release Assistant promo clips (R11). clip_requests records each request a release sent to
+    // the export queue: its batch (the queue's export_queue.batch), the moments as JSON
+    // (ClipMoment[]), which moment is the shared audio snippet, and whether titled twins were
+    // asked for. The newest request is the release's clips. step_videos holds a video of the
+    // owner's own, attached to a step instead of a clip; the file stays where it is (ADR 0002).
+    sql: `
+      CREATE TABLE clip_requests (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        release_id   INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+        batch        TEXT NOT NULL,
+        moments      TEXT NOT NULL,
+        snippet      INTEGER NOT NULL,
+        titled       INTEGER NOT NULL DEFAULT 0 CHECK (titled IN (0, 1)),
+        requested_at TEXT NOT NULL
+      );
+      CREATE INDEX clip_requests_release ON clip_requests (release_id, id);
+      CREATE TABLE step_videos (
+        release_id  INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+        step_id     TEXT NOT NULL,
+        path        TEXT NOT NULL,
+        attached_at TEXT NOT NULL,
+        PRIMARY KEY (release_id, step_id)
+      );
+    `
   }
 ]

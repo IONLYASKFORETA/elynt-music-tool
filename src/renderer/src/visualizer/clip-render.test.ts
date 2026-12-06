@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Section } from '../../../shared/analysis'
 import type { RenderPlan } from '../../../shared/export-presets'
-import { blendFrames, clipFrame, visionForVariant } from './clip-render'
+import { blendFrames, clipFrame, visionForVariant, visionWithLook } from './clip-render'
 import { addSectionLayer, defaultVision } from './vision'
 import { newLayer } from './scene'
 
@@ -77,5 +77,29 @@ describe('clean and titled variants', () => {
     const layers = kinds(titled)[0]!
     expect(layers).toContain('posterType')
     expect(layers).not.toContain('chrome')
+  })
+})
+
+describe("a clip that wears one section's look", () => {
+  const sections: Section[] = [
+    { label: 'build', start: 0, end: 10, startBar: 0, confidence: 1, source: 'heuristic' },
+    { label: 'drop', start: 10, end: 20, startBar: 8, confidence: 1, source: 'heuristic' },
+    { label: 'breakdown', start: 20, end: 30, startBar: 16, confidence: 1, source: 'heuristic' }
+  ]
+
+  it('shows that section in every section, cutting between them invisibly, on the same timing', () => {
+    let vision = addSectionLayer(defaultVision(sections, 30), 2, newLayer('posterType'))
+    vision = { ...vision, sections: vision.sections.map((s, i) => ({ ...s, transition: 'whiteFlash' as const, intensity: i / 2 })) }
+    const looked = visionWithLook(vision, 2)
+    expect(looked.sections.map((s) => [s.label, s.start, s.end])).toEqual(vision.sections.map((s) => [s.label, s.start, s.end]))
+    expect(looked.sections.every((s) => s.scene === vision.sections[2]!.scene && s.intensity === 1)).toBe(true)
+    expect(looked.sections.every((s) => s.transition === undefined)).toBe(true)
+    expect(looked.moments).toBe(vision.moments)
+  })
+
+  it('plays the vision as it is without a look, or with one it does not have', () => {
+    const vision = defaultVision(sections, 30)
+    expect(visionWithLook(vision, undefined)).toBe(vision)
+    expect(visionWithLook(vision, 7)).toBe(vision)
   })
 })

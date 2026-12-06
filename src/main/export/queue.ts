@@ -189,7 +189,13 @@ export function createExportQueue({ db, tracks, analysisFor, hasVision, presets,
 
 /** Only the fields a render spec has, so nothing else from an IPC caller is stored. */
 function cleanSpec(spec: RenderSpec): RenderSpec {
-  return { preset: spec.preset, length: spec.length, variant: spec.variant, ...(spec.moment ? { moment: spec.moment } : {}) }
+  return {
+    preset: spec.preset,
+    length: spec.length,
+    variant: spec.variant,
+    ...(spec.moment ? { moment: spec.moment } : {}),
+    ...(spec.look !== undefined ? { look: spec.look } : {})
+  }
 }
 
 function toQueued(row: Row): QueuedExport {

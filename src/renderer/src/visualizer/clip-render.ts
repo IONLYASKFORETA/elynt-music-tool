@@ -42,6 +42,21 @@ export function visionForVariant(vision: Vision, variant: ExportVariant): Vision
   return { ...vision, sections: vision.sections.map((s) => ({ ...s, scene: withType(s.scene, type) })) }
 }
 
+/**
+ * The vision wearing one section's look (R11): every section takes that section's scene and
+ * strength and cuts straight to the next, so the whole clip looks like that part of the track
+ * while its timing, moments and reactivity still follow the sound it plays. Without a look, or
+ * with a section the vision doesn't have, the vision plays as it is.
+ */
+export function visionWithLook(vision: Vision, look: number | undefined): Vision {
+  const source = look === undefined ? undefined : vision.sections[look]
+  if (!source) return vision
+  return {
+    ...vision,
+    sections: vision.sections.map(({ transition: _cut, ...s }) => ({ ...s, scene: source.scene, intensity: source.intensity }))
+  }
+}
+
 function withType(scene: Scene, type: Layer): Scene {
   if (scene.layers.some((l) => l.kind === 'posterType')) return scene
   let layers = scene.layers

@@ -162,11 +162,48 @@ def liveset_read(params: dict[str, Any], _progress: Progress) -> dict[str, Any]:
         raise HelperError("unreadable_live_set", str(e)) from e
 
 
+def mix_analyze(params: dict[str, Any], progress: Progress) -> dict[str, Any]:
+    """The Mix & Master analyze call (M4): measures the mixdown and references and runs the checks."""
+    live_set_path = params.get("liveSetPath")
+    folder = params.get("bouncesFolder")
+    mixdown = params.get("mixdown")
+    references = params.get("references") or []
+    targets = params.get("targets") or {}
+    sections = params.get("sections")
+    if not all(isinstance(v, str) and v for v in (live_set_path, folder, mixdown)):
+        raise HelperError("bad_request", "liveSetPath, bouncesFolder and mixdown are required")
+    if not isinstance(references, list) or not all(isinstance(r, str) for r in references):
+        raise HelperError("bad_request", "references must be a list of paths")
+    if not isinstance(targets, dict) or (sections is not None and not isinstance(sections, list)):
+        raise HelperError("bad_request", "targets must be an object and sections a list")
+    mixdown_path = os.path.join(folder, mixdown)
+    for path in [live_set_path, mixdown_path, *references]:
+        if not os.path.isfile(path):
+            raise HelperError("file_not_found", f"no file at {path}")
+
+    from .live_set import NotALiveSet, read_live_set
+    from .mix import AudioReadError, SilentAudio, analyze_mix
+
+    try:
+        live_set = read_live_set(live_set_path)
+    except NotALiveSet as e:
+        raise HelperError("unreadable_live_set", str(e)) from e
+    try:
+        return analyze_mix(
+            live_set, mixdown_path, references, targets, sections, bool(params.get("crossCheck")), progress
+        )
+    except AudioReadError as e:
+        raise HelperError("unreadable_audio", str(e)) from e
+    except SilentAudio as e:
+        raise HelperError("silent_audio", str(e)) from e
+
+
 METHODS: dict[str, Handler] = {
     "helper.info": helper_info,
     "audio.probe": audio_probe,
     "image.generate": image_generate,
     "liveset.read": liveset_read,
+    "mix.analyze": mix_analyze,
     "stems.split": stems_split,
     "track.analyze": track_analyze,
 }

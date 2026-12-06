@@ -9,6 +9,7 @@ import type { AudioProbe, HelperStatus } from './helper'
 import type { KeyName, KeyStatus, KeyTestResult } from './keys'
 import type { BackupStatus } from './backup'
 import type { LiveSet } from './live-set'
+import type { MixRun } from './mix-analysis'
 import type { MixProject, MixProjectChangeEvent } from './mix-project'
 import type { CoverArt, MediaItem } from './media'
 import type { MixSetup } from './mix-setup'
@@ -204,6 +205,13 @@ export interface ElyntApi {
     /** A newer .als or new bounces landed in a watched project folder. Returns an unsubscribe function. */
     onChange(listener: (event: MixProjectChangeEvent) => void): () => void
   }
+  /** Analyze (M4): measures the newest mixdown and runs the checks (headroom first). */
+  mixAnalysis: {
+    /** Runs one Analyze and saves it. Rejects with the reason when the project isn't ready. */
+    run(trackId: number): Promise<MixRun>
+    /** The newest run, or null before the first Analyze. */
+    latest(trackId: number): Promise<MixRun | null>
+  }
   /** Track analysis (V1): tempo, beats, sections, energy and mood, saved on the track. */
   analysis: {
     /** Null until the track has been queued for analysis. */
@@ -361,6 +369,8 @@ export const channels = {
   openMixProject: 'mix-project:open',
   pickMixProjectFolder: 'mix-project:pick-folder',
   mixProjectChanged: 'mix-project:changed',
+  analyzeMix: 'mix-analysis:run',
+  latestMixRun: 'mix-analysis:latest',
   getAnalysis: 'analysis:get',
   rerunAnalysis: 'analysis:rerun',
   saveAnalysisCorrection: 'analysis:save-correction',

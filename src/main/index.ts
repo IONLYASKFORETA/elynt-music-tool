@@ -59,6 +59,7 @@ import type { TasteEdits } from '../shared/taste-profile'
 import type { VisionChoice } from '../shared/vision-choices'
 import type { VisionFlowRequest, VisionRemixRequest, WorkingVision } from '../shared/visions'
 import { loadSafeZones } from './safe-zones'
+import { createMixAnalyzer } from './mix-analysis'
 
 const MIXDOWN_EXTENSIONS = ['wav', 'aif', 'aiff', 'flac', 'mp3']
 /**
@@ -66,6 +67,8 @@ const MIXDOWN_EXTENSIONS = ['wav', 'aif', 'aiff', 'flac', 'mp3']
  * Long, because the first split downloads the ~700 MB model and only says so once.
  */
 const SPLIT_IDLE_TIMEOUT_MS = 30 * 60 * 1000
+// Measuring takes seconds; a long reference read from a slow drive may take longer between progress lines.
+const MIX_ANALYZE_IDLE_TIMEOUT_MS = 2 * 60 * 1000
 /**
  * An image may go this long without a progress line before it counts as stuck. Long, because the
  * first one downloads FLUX.2 klein 4B and its text encoder (about 16 GB) and only says so once.
@@ -253,6 +256,17 @@ function start(): void {
     watchProject(trackId)
     return mixProjects.open(trackId)
   })
+  // Analyze (M4): the helper measures the newest mixdown and references and runs the checks; each run is kept.
+  const mixAnalyzer = createMixAnalyzer({
+    db,
+    openProject: (trackId) => mixProjects.open(trackId),
+    setupOf: (trackId) => mixSetup.get(trackId),
+    sectionsOf: (trackId) => analysisStore.get(trackId)?.analysis?.sections ?? null,
+    analyze: (params) => helper.call('mix.analyze', params, { timeoutMs: MIX_ANALYZE_IDLE_TIMEOUT_MS }),
+    toHelperPath: (path) => helper.toHelperPath(path)
+  })
+  ipcMain.handle(channels.analyzeMix, (_event, trackId: number) => mixAnalyzer.run(trackId))
+  ipcMain.handle(channels.latestMixRun, (_event, trackId: number) => mixAnalyzer.latest(trackId))
   ipcMain.handle(channels.probeTrack, (_event, trackId: number) => {
     const track = tracks.get(trackId)
     if (!track) throw new Error(`No track with id ${trackId}`)

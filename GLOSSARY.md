@@ -105,6 +105,12 @@ _Avoid_: mastering on the mix's Main track.
 
 **Space map**: the grid of every space in a mix, showing which Live track fills each one and where they collide.
 
+**Finding**: a problem a check found in a mix or master, with its Live track, what was measured, the target, and a confidence label: *measured* (the audio shows it), *best guess*, or *from settings* (read from the Live Set only). Stepping stones are written from findings.
+
+**Checked and fine**: what a check looked at and found fine, including settings that look bad on paper but measure fine, so the owner doesn't chase non-problems.
+
+**Headroom**: how far the mix's peaks sit below full scale before mastering; the mix peaks should be at −6 to −3 dBTP, with nothing limiting the Main track.
+
 **Artist profile**: what the owner tells the suite once, so every tool fits them: artist name and links, subgenres, audience snapshot, budget, distributor and platforms, past releases, reference artists, voice, and default goal. Shared by all three tools.
 
 **Release**: one track put out to the public on a release day. In v1 a release is always a single.

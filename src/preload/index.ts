@@ -125,6 +125,10 @@ const api: ElyntApi = {
   liveSet: {
     pickAndRead: () => ipcRenderer.invoke(channels.pickAndReadLiveSet)
   },
+  mixAnalysis: {
+    run: (trackId) => ipcRenderer.invoke(channels.analyzeMix, trackId),
+    latest: (trackId) => ipcRenderer.invoke(channels.latestMixRun, trackId)
+  },
   mixProject: {
     open: (trackId) => ipcRenderer.invoke(channels.openMixProject, trackId),
     pickFolder: (trackId) => ipcRenderer.invoke(channels.pickMixProjectFolder, trackId),

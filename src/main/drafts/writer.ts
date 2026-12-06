@@ -169,7 +169,7 @@ function systemPrompt({ profile }: DraftContext): string {
   return [
     `You write release copy for ${profile.artistName ?? 'an independent electronic music producer'}, in their own voice. The artist posts and sends everything themselves.`,
     v.examples.length
-      ? `How the artist writes (their own captions):\n${v.examples.map((e) => `"""${e}"""`).join('\n')}`
+      ? `How the artist writes (their own words):\n${v.examples.map((e) => `"""${e}"""`).join('\n')}`
       : 'The artist has not given voice examples yet: write plainly and warmly.',
     switches.join(' '),
     v.neverSay.length ? `Never use these words or phrases: ${v.neverSay.join(', ')}.` : '',

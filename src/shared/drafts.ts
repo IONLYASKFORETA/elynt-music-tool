@@ -58,11 +58,15 @@ export interface DraftSpec {
   brief: string
 }
 
-/**
- * The kinds the draft writer makes so far. R6 adds the rest; a step's other kinds are skipped
- * until they have a spec here.
- */
-export const DRAFT_SPECS: Partial<Record<DraftKind, DraftSpec>> = {
+/** Instagram allows at most 5 hashtags on a post. */
+export const MAX_HASHTAGS = 5
+
+/** How an email leaves the recipient's name and outlet for the owner to fill in: "[Name]", "[Playlist]". */
+const BLANKS_BRIEF =
+  'Leave the recipient’s name as [Name] and their outlet as [Playlist], [Blog] or [Outlet], in square brackets, so the artist personalises each one. Never make up a name or outlet.'
+
+/** Every draft kind the playbook uses. Captions and hooks come as 3 options on the fast tier. */
+export const DRAFT_SPECS: Record<DraftKind, DraftSpec> = {
   'track-description': {
     name: 'Track description',
     maxChars: 400,
@@ -81,7 +85,100 @@ export const DRAFT_SPECS: Partial<Record<DraftKind, DraftSpec>> = {
     perRelease: true,
     brief:
       "The description for the Spotify for Artists editorial pitch of this one song. Say what the song sounds like (genre, mood, instruments), the story behind it, and any real plans for the release. Address Spotify's editors; never ask for placement and never mention other songs."
+  },
+  caption: {
+    name: 'Social caption',
+    // Instagram's and TikTok's caption limit; the brief asks for far less.
+    maxChars: 2200,
+    options: 3,
+    tier: 'fast',
+    perRelease: false,
+    brief: `A social media caption for this step's post, under 300 characters so it works on every platform, ending with 3 to 5 hashtags that fit the subgenre (at most ${MAX_HASHTAGS}: Instagram's limit). Make each option a different angle.`
+  },
+  'video-hook': {
+    name: 'Video hook idea',
+    maxChars: 200,
+    options: 3,
+    tier: 'fast',
+    perRelease: false,
+    brief:
+      'An idea for the first 2 seconds of a short vertical video (TikTok, Reels, Shorts) that stops the scroll: what is on screen and the text overlay, in one or two sentences. Something the artist can film alone with a phone.'
+  },
+  'curator-email': {
+    name: 'Curator email',
+    maxChars: 1200,
+    options: 1,
+    tier: 'strongest',
+    perRelease: false,
+    brief: `A short, friendly pitch to a playlist curator (on SubmitHub, Groover or by email): who the artist is, what the track sounds like, why it fits their playlist, the release day, and a thank-you. ${BLANKS_BRIEF}`
+  },
+  'blog-email': {
+    name: 'Blog email',
+    maxChars: 1500,
+    options: 1,
+    tier: 'strongest',
+    perRelease: false,
+    brief: `A short email to a music blog or online magazine offering the track for a feature or review: the story behind it, what it sounds like, the release day, and a line for a private SoundCloud link as [SoundCloud link]. ${BLANKS_BRIEF}`
+  },
+  'dj-promo-email': {
+    name: 'DJ promo email',
+    maxChars: 1000,
+    options: 1,
+    tier: 'strongest',
+    perRelease: false,
+    brief: `A short note to DJs in a promo pool: BPM and key if given, where the track works in a set (warm-up, peak time, closing), and the release day. ${BLANKS_BRIEF}`
+  },
+  'labelradar-note': {
+    name: 'LabelRadar note',
+    maxChars: 500,
+    options: 1,
+    tier: 'strongest',
+    perRelease: false,
+    brief:
+      'A short personal note to go with a demo sent to labels on LabelRadar: who the artist is, what the track is, and why it could fit a label in this subgenre. Never name a label.'
+  },
+  'bio-short': {
+    name: 'Short bio',
+    maxChars: 300,
+    options: 1,
+    tier: 'strongest',
+    perRelease: true,
+    brief: 'A one- or two-sentence artist bio in the third person for profiles and press: who the artist is, their sound and where they are from if given.'
+  },
+  'bio-long': {
+    name: 'Long bio',
+    // Spotify for Artists caps the artist bio at 1,500 characters.
+    maxChars: 1500,
+    options: 1,
+    tier: 'strongest',
+    perRelease: true,
+    brief:
+      'A longer artist bio in the third person, two or three short paragraphs, for the Spotify profile and press: the sound, the story so far using only facts given here, and the new single.'
   }
+}
+
+/** Kinds sent to one person, which leave the recipient's name and outlet as blanks. */
+export const EMAIL_KINDS: readonly DraftKind[] = ['curator-email', 'blog-email', 'dj-promo-email']
+
+/** A piece of a draft: plain text, or a blank such as "[Name]" the owner fills in. */
+export interface DraftPiece {
+  text: string
+  blank: boolean
+}
+
+const BLANK = /\[[^[\]\n]{1,40}\]/g
+
+/** Splits a draft into text and blanks, so the window can highlight the blanks. */
+export function draftBlanks(text: string): DraftPiece[] {
+  const pieces: DraftPiece[] = []
+  let at = 0
+  for (const m of text.matchAll(BLANK)) {
+    if (m.index > at) pieces.push({ text: text.slice(at, m.index), blank: false })
+    pieces.push({ text: m[0], blank: true })
+    at = m.index + m[0].length
+  }
+  if (at < text.length || pieces.length === 0) pieces.push({ text: text.slice(at), blank: false })
+  return pieces
 }
 
 export function isDraftKindWritten(kind: DraftKind): boolean {
@@ -96,7 +193,7 @@ export interface DraftFacts {
   numbers: number[]
 }
 
-export type RuleId = 'empty' | 'too-long' | 'never-say' | 'payment' | 'one-track' | 'invented-fact'
+export type RuleId = 'empty' | 'too-long' | 'never-say' | 'payment' | 'one-track' | 'invented-fact' | 'hashtags' | 'blanks'
 
 export interface RuleBreak {
   rule: RuleId
@@ -116,9 +213,12 @@ const MORE_THAN_ONE_TRACK = /\b(?:EP|album|mixtape)\b|\b(?:these|both|two|three|
 
 const STAT = /(\d[\d,.]*)\s*(k|m|thousand|million)?\+?\s+(?:monthly\s+)?(?:streams|plays|listeners|followers|fans|saves|views|downloads|subscribers)\b/gi
 
+/** "to be added to", "get featured on": asking for a placement, not claiming one. */
+const ASKING = String.raw`(?<!\b(?:be|get|being|getting)\s+)`
+
 const CLAIMS = [
-  /\b(?:featured|playlisted|placed|added)\s+(?:on|in|to)\b/i,
-  /\b(?:supported|played|championed|premiered|remixed|signed)\s+by\b/i,
+  new RegExp(String.raw`${ASKING}\b(?:featured|playlisted|placed|added)\s+(?:on|in|to)\b`, 'i'),
+  new RegExp(String.raw`${ASKING}\b(?:supported|played|championed|premiered|remixed|signed)\s+by\b`, 'i'),
   /\bsigned\s+(?:to|with)\b/i,
   /\bcollab(?:oration|orating|orated)?s?\b|\bfeat\.|\bfeaturing\b|\bft\.\s/i,
   /\btop\s*\d+\b|#\s*1\b|\bnumber\s+one\b|\bchart(?:ed|ing)\b/i
@@ -156,6 +256,21 @@ export function checkDraft(kind: DraftKind, text: string, facts: DraftFacts): Ru
     const otherTitle = [...trimmed.matchAll(/["“]([^"”]{2,80})["”]/g)].some((m) => m[1]!.trim().toLowerCase() !== title)
     if (otherTitle || MORE_THAN_ONE_TRACK.test(trimmed)) {
       add('one-track', 'A Spotify pitch is about this one song; it mentions others.')
+    }
+  }
+
+  if (kind === 'caption') {
+    const tags = [...trimmed.matchAll(/(?<![\p{L}\p{N}&])#[\p{L}\p{N}_]+/gu)].length
+    if (tags === 0 || tags > MAX_HASHTAGS) {
+      add('hashtags', `A caption needs 1 to ${MAX_HASHTAGS} hashtags (Instagram's limit); it has ${tags}.`)
+    }
+  }
+
+  if (EMAIL_KINDS.includes(kind)) {
+    const greeting = trimmed.match(/^(?:hi|hey|hello|dear|yo)\s+([^\s,!.]+)/i)
+    const namedSomeone = greeting && !greeting[1]!.startsWith('[') && !/^(?:there|all|everyone|team|folks)$/i.test(greeting[1]!)
+    if (namedSomeone || draftBlanks(trimmed).every((p) => !p.blank)) {
+      add('blanks', 'Leave the recipient’s name and outlet as blanks such as [Name] and [Playlist], for you to fill in.')
     }
   }
 

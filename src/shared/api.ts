@@ -6,6 +6,7 @@ import type { AudioProbe, HelperStatus } from './helper'
 import type { KeyName, KeyStatus, KeyTestResult } from './keys'
 import type { BackupStatus } from './backup'
 import type { LiveSet } from './live-set'
+import type { MixProject, MixProjectChangeEvent } from './mix-project'
 import type { CoverArt, MediaItem } from './media'
 import type { MixSetup } from './mix-setup'
 import type { ArtistProfile } from './profile'
@@ -14,7 +15,9 @@ import type { StepAction } from './release-plan-actions'
 import type { SplitJob, Stem } from './stems'
 import type { SubjectImage, SubjectImageRequest, SubjectJob } from './subject-images'
 import type { Track } from './track'
+import type { VisionNoteRequest, VisionNoteResult } from './vision-note'
 import type { HistoryState, Preset, PresetLevel, Snapshot, VisionKey } from './vision-history'
+import type { VisionFlowRequest, VisionFlowResult, VisionSet, WorkingVision } from './visions'
 
 /** What the preload script exposes to the UI as `window.elynt`. */
 export interface ElyntApi {
@@ -96,6 +99,8 @@ export interface ElyntApi {
   visualizer: {
     /** The safe zones per format (V16): the owner's safe-zones.json beside the database, else the shipped margins. Read fresh each call. */
     safeZones(): Promise<SafeZones>
+    /** Sends a note from the editor's note box (V14) to Claude; resolves to its unchecked change set or a message. */
+    askNote(request: VisionNoteRequest): Promise<VisionNoteResult>
   }
   /** The export benchmark: only active when the app was started with --bench-export. */
   bench: {
@@ -120,6 +125,15 @@ export interface ElyntApi {
     /** Opens a file picker for an .als and reads it in the helper. Null if cancelled. */
     pickAndRead(): Promise<LiveSet | null>
   }
+  /** The track's project folder (M2): the newest Live Set in it and the bounces in `Elynt Bounces`. */
+  mixProject: {
+    /** Looks at the track's project folder as it is now, and watches it. Null before a folder is picked. */
+    open(trackId: number): Promise<MixProject | null>
+    /** Opens a folder picker, saves the folder against the track and opens it. Null if cancelled. */
+    pickFolder(trackId: number): Promise<MixProject | null>
+    /** A newer .als or new bounces landed in a watched project folder. Returns an unsubscribe function. */
+    onChange(listener: (event: MixProjectChangeEvent) => void): () => void
+  }
   /** Track analysis (V1): tempo, beats, sections, energy and mood, saved on the track. */
   analysis: {
     /** Null until the track has been queued for analysis. */
@@ -132,6 +146,20 @@ export interface ElyntApi {
     skipCheck(trackId: number): Promise<TrackAnalysisState>
     /** Calls back whenever any track's analysis changes. Returns a function that stops listening. */
     onChange(listener: (state: TrackAnalysisState) => void): () => void
+  }
+  /**
+   * The vision flow (V10): Claude writes three visions from the analysis, the brief and the tap
+   * answers. The working vision is what the scene editor shows and saves.
+   */
+  visions: {
+    /** The newest three visions for a track, or null if the flow never ran. */
+    latest(trackId: number): Promise<VisionSet | null>
+    /** Asks Claude for three visions and saves them. Rejects with a message the UI can show. */
+    generate(request: VisionFlowRequest): Promise<VisionFlowResult>
+    getWorking(trackId: number): Promise<WorkingVision | null>
+    saveWorking(trackId: number, vision: unknown, from: WorkingVision['from']): Promise<WorkingVision>
+    /** Everything the Visualizer has spent on Claude and Gemini calls for this track, in US dollars. */
+    trackCost(trackId: number): Promise<number>
   }
   /**
    * Subject images (V9): options for a track's Subject layers, made ahead of time by the helper's
@@ -225,11 +253,19 @@ export const channels = {
   saveMixSetup: 'mix-setup:save',
   pickReferenceTracks: 'mix-setup:pick-reference-tracks',
   pickAndReadLiveSet: 'live-set:pick-and-read',
+  openMixProject: 'mix-project:open',
+  pickMixProjectFolder: 'mix-project:pick-folder',
+  mixProjectChanged: 'mix-project:changed',
   getAnalysis: 'analysis:get',
   rerunAnalysis: 'analysis:rerun',
   saveAnalysisCorrection: 'analysis:save-correction',
   skipAnalysisCheck: 'analysis:skip-check',
   analysisChanged: 'analysis:changed',
+  latestVisions: 'visions:latest',
+  generateVisions: 'visions:generate',
+  getWorkingVision: 'visions:get-working',
+  saveWorkingVision: 'visions:save-working',
+  visionTrackCost: 'visions:track-cost',
   helperStatus: 'helper:status',
   helperStatusChanged: 'helper:status-changed',
   probeTrack: 'helper:probe-track',
@@ -243,6 +279,7 @@ export const channels = {
   benchConfig: 'bench:config',
   benchCheckFile: 'bench:check-file',
   benchReport: 'bench:report',
+  askVisionNote: 'visualizer:ask-note',
   listMedia: 'media:list',
   addPickedMedia: 'media:add-picked',
   removeMedia: 'media:remove',

@@ -62,6 +62,11 @@ const api: ElyntApi = {
     actOnStep: (releaseId, stepId, action) => ipcRenderer.invoke(channels.actOnPlanStep, releaseId, stepId, action),
     moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay)
   },
+  reminders: {
+    settings: () => ipcRenderer.invoke(channels.reminderSettings),
+    saveSettings: (settings) => ipcRenderer.invoke(channels.saveReminderSettings, settings),
+    exportCalendar: (releaseId) => ipcRenderer.invoke(channels.exportPlanCalendar, releaseId)
+  },
   checkIns: {
     list: (releaseId) => ipcRenderer.invoke(channels.listCheckIns, releaseId),
     save: (releaseId, kind, numbers) => ipcRenderer.invoke(channels.saveCheckIn, releaseId, kind, numbers)

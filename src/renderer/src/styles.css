@@ -400,3 +400,9 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .check-in-compare { border-collapse: collapse; font-size: 13px; }
 .check-in-compare th, .check-in-compare td { text-align: left; padding: 4px 12px 4px 0; }
 .check-in-compare .for-goal td:first-child { font-weight: 600; }
+
+/* Reminder settings (R10) */
+.reminder-settings { margin-top: 24px; }
+.reminder-settings summary { cursor: pointer; font-weight: 600; }
+.reminder-settings p { max-width: 60ch; opacity: 0.8; }
+.reminder-settings label { display: inline-flex; flex-direction: column; gap: 4px; margin: 0 16px 8px 0; }

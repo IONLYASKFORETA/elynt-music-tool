@@ -27,6 +27,7 @@ import {
 import type { Track } from '../../shared/track'
 import { checkInKindOfStep } from '../../shared/check-in'
 import { CheckInForm } from './CheckInForm'
+import { ReminderSettingsPanel } from './ReminderSettingsPanel'
 
 function message(e: unknown): string {
   return String(e).replace(/^Error: Error invoking remote method '[^']+': (Error: )?/, '')
@@ -111,6 +112,7 @@ export function ReleaseScreen({ tracks }: { tracks: Track[] }) {
       ) : (
         <ReleasePlanView key={openId} releaseId={openId} />
       )}
+      <ReminderSettingsPanel />
     </div>
   )
 }
@@ -259,6 +261,15 @@ function ReleasePlanView({ releaseId }: { releaseId: number }) {
     if (ok) void run(() => window.elynt.releases.moveReleaseDay(releaseId, newDay)).then(() => setNewDay(''))
   }
 
+  const exportCalendar = async () => {
+    setError(null)
+    try {
+      await window.elynt.reminders.exportCalendar(releaseId)
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
   if (!data) return error ? <p className="error">{error}</p> : null
   const { release, plan } = data
   const view = todayView(plan, data.today)
@@ -289,6 +300,12 @@ function ReleasePlanView({ releaseId }: { releaseId: number }) {
               Move
             </button>
           </label>
+          <button
+            title="Writes every dated step to an .ics file for your phone's calendar. Export again after changes."
+            onClick={() => void exportCalendar()}
+          >
+            Export to calendar
+          </button>
         </div>
       </header>
       {error && <p className="error">{error}</p>}

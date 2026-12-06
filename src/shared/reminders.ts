@@ -1,6 +1,6 @@
 import type { SoundCloudPlanId } from './profile'
 import type { Release } from './release'
-import { addDays, type PlanStep, type ReleasePlan } from './release-plan'
+import { addDays, localDay, type PlanStep, type ReleasePlan } from './release-plan'
 
 /**
  * The reminder service's rules (see #45, R10): pure, no I/O, no timers. The tray in the main
@@ -186,11 +186,6 @@ function soundcloudPings(releases: ReminderRelease[], soundcloudPlan: SoundCloud
       }
     ]
   })
-}
-
-/** The machine's local calendar day, YYYY-MM-DD. */
-export function localDay(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 /** The machine's local wall-clock time, HH:MM. */

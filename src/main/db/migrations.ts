@@ -299,5 +299,22 @@ export const migrations: Migration[] = [
         picked_at TEXT NOT NULL
       );
     `
+  },
+  {
+    version: 16,
+    name: 'mix runs',
+    // Each Analyze in the Mix & Master Assistant (M4): the Live Set it read and the helper's whole answer
+    // (measurements, findings, "checked and fine") as JSON. Kept per run so re-runs can compare (M10).
+    // 15 is taken by the Release Assistant's date rules (R2).
+    sql: `
+      CREATE TABLE mix_runs (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        track_id      INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        live_set_path TEXT NOT NULL,
+        result        TEXT NOT NULL,
+        ran_at        TEXT NOT NULL
+      );
+      CREATE INDEX mix_runs_track ON mix_runs (track_id, id);
+    `
   }
 ]

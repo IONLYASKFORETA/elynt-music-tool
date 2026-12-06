@@ -65,6 +65,15 @@ The app's own tests (`npm test`) use a Node stand-in for this helper, so they ru
 - **Sections** (intro, build, drop, breakdown, outro) come from energy and low-end heuristics on four-bar phrases, because no model labels builds or drops (research #6).
 - The results on the three test tracks are in `docs/track-analysis-check.md`.
 
+## Mix analysis
+
+`mix.analyze` (M4) is the Mix & Master Assistant's one analyze call (`src/elynt_helper/mix/`). It takes the Live Set's path, the bounce folder and which file in it is the mixdown, the reference tracks, the track's targets and (optionally) its sections, and answers with measurements, findings and a "checked and fine" list.
+
+- **Measurement** (CPU only): integrated, max short-term and max momentary LUFS, loudness range, true peak and sample peak (pyebur128, MIT), clipping runs (3+ samples in a row at full scale), PLR and crest factor, a Welch spectrum in the five space bands, and per-section loudness. Pass `crossCheck: true` to add FFmpeg's `ebur128` numbers when FFmpeg is installed. EBU Tech 3341/3342 conformance signals are in `tests/test_mix_analyze.py`.
+- **True peak** is the slow part, so only the 100 ms blocks loud enough to hold the peak (within 6 dB of it) are oversampled.
+- **Checks**: headroom so far (mix peaks −6 to −3 dBTP; a limiter on Main is a finding when it reaches its ceiling or is a third-party plug-in, and "checked and fine" when it never does or is off).
+- **Speed** (measuring the mixdown, the `seconds` in the answer): 2.2 to 3.3 s for a 5-minute 48 kHz stereo bounce in the build container (shared 2.1 GHz Xeon), with loud masters slowest. The spec's target is about 1 s; it is still to be measured on Aden's PC.
+
 ## Install check
 
 `uv run python -m elynt_helper.install_check` checks whether NATTEN, SongFormer, Essentia and pyebur128 install on the current machine. Results are in `docs/helper-install-check.md`.

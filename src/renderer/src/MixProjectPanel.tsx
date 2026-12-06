@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BOUNCE_SETTINGS, BOUNCES_FOLDER, type MixProject, type MixProjectChange } from '../../shared/mix-project'
 import type { Track } from '../../shared/track'
+import { MixAnalyzePanel } from './MixAnalyzePanel'
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e)
@@ -94,6 +95,7 @@ export function MixProjectPanel({ track }: { track: Track }) {
       {project && <ProjectView project={project} />}
       {project && lastChange && <p className="hint">Just noticed: {lastChange}.</p>}
       {help}
+      {project?.folderFound && <MixAnalyzePanel project={project} />}
     </section>
   )
 }

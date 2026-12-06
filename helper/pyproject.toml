@@ -9,6 +9,8 @@ dependencies = [
   # Track analysis (V1): the signal-processing core that runs everywhere, with or without the GPU.
   "numpy>=1.26,<3",
   "scipy>=1.13",
+  # Mix & Master measurement (M4): EBU R 128 loudness and true peak (libebur128, MIT).
+  "pyebur128>=0.1.1",
 ]
 
 [dependency-groups]

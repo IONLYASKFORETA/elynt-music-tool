@@ -117,7 +117,10 @@ const api: ElyntApi = {
     generate: (request) => ipcRenderer.invoke(channels.generateVisions, request),
     getWorking: (trackId) => ipcRenderer.invoke(channels.getWorkingVision, trackId),
     saveWorking: (trackId, vision, from) => ipcRenderer.invoke(channels.saveWorkingVision, trackId, vision, from),
-    trackCost: (trackId) => ipcRenderer.invoke(channels.visionTrackCost, trackId)
+    trackCost: (trackId) => ipcRenderer.invoke(channels.visionTrackCost, trackId),
+    remix: (request) => ipcRenderer.invoke(channels.remixVision, request),
+    recordChoice: (trackId, choice) => ipcRenderer.invoke(channels.recordVisionChoice, trackId, choice),
+    choices: (trackId) => ipcRenderer.invoke(channels.listVisionChoices, trackId)
   },
   helper: {
     status: () => ipcRenderer.invoke(channels.helperStatus),

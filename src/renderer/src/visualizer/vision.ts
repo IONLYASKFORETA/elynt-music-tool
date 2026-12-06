@@ -1,4 +1,5 @@
 import type { Section, SectionLabel } from '../../../shared/analysis'
+import type { ChosenVision } from '../../../shared/vision-choices'
 import { WIDE_LAYOUT, type FormatLayout } from '../../../shared/formats'
 import type { AudioFeatures } from './audio-features'
 import { beatSeconds, NO_GRID, snapToGrid, type BeatGrid, type Snap } from './beat-grid'
@@ -30,6 +31,11 @@ export interface Vision {
   grid: BeatGrid
   /** What the poster layers set: the track's title and the artist's name. Blank until given. */
   credits?: Credits
+  /**
+   * The vision Aden picked of the three, with its remixes and light overrides (V11). Missing
+   * for a vision not built from a pick. Kept here so the history undoes picks like any edit.
+   */
+  chosen?: ChosenVision
 }
 
 export interface VisionSection {

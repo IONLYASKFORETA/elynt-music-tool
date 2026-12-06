@@ -14,6 +14,9 @@ import { useVisionHistory } from './use-vision-history'
 import { VisionFlow } from './VisionFlow'
 import { defaultVision, fitsSections, visionFitsTrack, type Vision } from './vision'
 import { buildVision } from './vision-build'
+import type { VisionChoice } from '../../../shared/vision-choices'
+import { ChosenVisionPanel } from './ChosenVisionPanel'
+import { pickVision } from './chosen-vision'
 
 /** The vision showing is saved on the track this long after it last changes. */
 const SAVE_AFTER_MS = 600
@@ -44,7 +47,7 @@ export function VisualizerTrack({ track, onRenamed }: { track: Track; onRenamed:
 
   // The saved working vision and the latest set of three visions; undefined until read.
   const [saved, setSaved] = useState<{ working: WorkingVision | null; set: VisionSet | null } | undefined>(undefined)
-  const [from, setFrom] = useState<WorkingVision['from']>(null)
+  const [savedFrom, setFrom] = useState<WorkingVision['from']>(null)
   const [set, setSet] = useState<VisionSet | null | undefined>(undefined)
   const [touring, setTouring] = useState<number | null>(null)
   useEffect(() => {
@@ -79,6 +82,8 @@ export function VisualizerTrack({ track, onRenamed }: { track: Track; onRenamed:
     fits: (v) => visionFitsTrack(v, sections, grid, duration)
   })
   const { vision, setVision } = history
+  // A picked vision (V11) carries where it came from, so undoing a pick undoes that too.
+  const from = vision.chosen ? vision.chosen.from : savedFrom
   const [section, setSection] = useState(0)
   useEffect(() => {
     if (history.loaded) setFrom(savedWorking ? savedWorking.from : null)
@@ -124,11 +129,21 @@ export function VisualizerTrack({ track, onRenamed }: { track: Track; onRenamed:
   // Credits come from the track and the profile each time, so they aren't saved with the scenes.
   const edit = ({ credits: _credits, ...edited }: Vision) => setVision(edited)
 
+  // Picks, remixes and overrides are kept for the taste profile (V19), even if later undone.
+  const record = (choices: VisionChoice[]) => {
+    for (const choice of choices) {
+      window.elynt.visions.recordChoice(track.id, choice).catch((e: unknown) => console.error('Could not record the choice:', e))
+    }
+  }
+  const shape = useMemo(() => ({ sections, durationSeconds: duration, grid }), [trackShape])
+
   const use = (index: number) => {
     if (!set || !analysis) return
     setTouring(null)
-    setVision(buildVision(set.visions[index]!, analysis.sections, analysis.durationSeconds, analysis))
-    setFrom({ setId: set.id, index })
+    const picked = pickVision(set, index, shape)
+    setVision(picked.vision)
+    setFrom(picked.vision.chosen!.from)
+    record([picked.choice])
   }
 
   if (checking) {
@@ -165,6 +180,9 @@ export function VisualizerTrack({ track, onRenamed }: { track: Track; onRenamed:
           onUse={use}
           usingIndex={from && set && from.setId === set.id ? from.index : null}
         />
+      )}
+      {vision.chosen && touring === null && (
+        <ChosenVisionPanel trackId={track.id} vision={vision} set={set ?? null} track={shape} onChange={setVision} onRecord={record} />
       )}
       <Preview
         track={track}

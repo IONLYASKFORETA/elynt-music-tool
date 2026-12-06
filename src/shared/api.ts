@@ -15,7 +15,8 @@ import type { SplitJob, Stem } from './stems'
 import type { SubjectImage, SubjectImageRequest, SubjectJob } from './subject-images'
 import type { Track } from './track'
 import type { HistoryState, Preset, PresetLevel, Snapshot, VisionKey } from './vision-history'
-import type { VisionFlowRequest, VisionFlowResult, VisionSet, WorkingVision } from './visions'
+import type { RecordedChoice, VisionChoice } from './vision-choices'
+import type { VisionFlowRequest, VisionFlowResult, VisionRemixRequest, VisionRemixResult, VisionSet, WorkingVision } from './visions'
 
 /** What the preload script exposes to the UI as `window.elynt`. */
 export interface ElyntApi {
@@ -147,6 +148,12 @@ export interface ElyntApi {
     saveWorking(trackId: number, vision: unknown, from: WorkingVision['from']): Promise<WorkingVision>
     /** Everything the Visualizer has spent on Claude and Gemini calls for this track, in US dollars. */
     trackCost(trackId: number): Promise<number>
+    /** A remix by note (V11): a fresh take on the picked vision from Claude. Recorded for the taste profile. */
+    remix(request: VisionRemixRequest): Promise<VisionRemixResult>
+    /** Keeps a pick, borrow or override (V11) for the taste profile (V19). */
+    recordChoice(trackId: number, choice: VisionChoice): Promise<RecordedChoice>
+    /** Every recorded choice, oldest first; one track's when given. */
+    choices(trackId?: number): Promise<RecordedChoice[]>
   }
   /**
    * Subject images (V9): options for a track's Subject layers, made ahead of time by the helper's
@@ -250,6 +257,9 @@ export const channels = {
   getWorkingVision: 'visions:get-working',
   saveWorkingVision: 'visions:save-working',
   visionTrackCost: 'visions:track-cost',
+  remixVision: 'visions:remix',
+  recordVisionChoice: 'visions:record-choice',
+  listVisionChoices: 'visions:choices',
   helperStatus: 'helper:status',
   helperStatusChanged: 'helper:status-changed',
   probeTrack: 'helper:probe-track',

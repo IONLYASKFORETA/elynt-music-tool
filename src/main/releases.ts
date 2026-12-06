@@ -11,12 +11,14 @@ import {
   localDay,
   playbookStepId,
   rebuildPostingDays,
+  type BudgetSplit,
   type Cadence,
   type NewRelease,
   type PlanStep,
   type PlanStepStatus,
   type ReleasePlan
 } from '../shared/release-plan'
+import { applyProposals, type BudgetBoost, type ProposalChange } from '../shared/proposals'
 import { applyStepAction, markMissed, moveReleaseDay, type StepAction } from '../shared/release-plan-actions'
 import { isSubgenreId } from '../shared/subgenres'
 import type { SuiteDatabase } from './db/database'
@@ -41,6 +43,13 @@ export interface ReleaseStore {
   actOnStep(releaseId: number, stepId: string, action: StepAction): ReleaseToday
   /** Moves release day: every step shifts, done steps stay done. Then brings the plan up to today. */
   moveReleaseDay(releaseId: number, newDay: string): ReleaseToday
+  /**
+   * Applies accepted R+7 proposals through the plan engine and saves the new plan: added and moved
+   * steps, a changed cadence and held-back budget spent. Throws if one can't be applied.
+   */
+  applyProposals(releaseId: number, accepted: ProposalChange[]): ReleaseToday
+  /** Closes a release (the R+28 retrospective is written): reminders stop for it. */
+  close(releaseId: number): void
 }
 
 export interface ReleaseStoreDeps {
@@ -68,6 +77,7 @@ interface ReleaseRow {
   compressed: number
   cadence: string | null
   hidden_steps: string
+  budget_boosts: string
 }
 
 interface PlanStepRow {
@@ -112,6 +122,8 @@ export function createReleaseStore(
   `)
   const readStepIds = db.prepare('SELECT step_id FROM plan_steps WHERE release_id = ?')
   const deleteStep = db.prepare('DELETE FROM plan_steps WHERE release_id = ? AND step_id = ?')
+  const updateBoosts = db.prepare('UPDATE releases SET budget_boosts = ? WHERE id = ?')
+  const updateStatus = db.prepare('UPDATE releases SET status = ? WHERE id = ?')
 
   const transaction = (work: () => void) => {
     db.exec('BEGIN')
@@ -164,7 +176,7 @@ export function createReleaseStore(
         updateHidden.run(JSON.stringify(hidden.filter((id) => !shown.has(id))), releaseId)
       })
     }
-    return { release: toRelease(row), plan: { ...rebuilt, steps } }
+    return { release: toRelease(row), plan: { ...rebuilt, steps, budget: withBoosts(rebuilt.budget, row.budget_boosts) } }
   }
 
   /** Saves a changed plan: release day, each step's dates and status, and steps it dropped. */
@@ -255,7 +267,27 @@ export function createReleaseStore(
     },
     openToday: (releaseId) => change(releaseId, (plan) => plan),
     actOnStep: (releaseId, stepId, action) => mustChange(releaseId, (plan) => applyStepAction(plan, stepId, action)),
-    moveReleaseDay: (releaseId, newDay) => mustChange(releaseId, (plan) => moveReleaseDay(plan, newDay))
+    moveReleaseDay: (releaseId, newDay) => mustChange(releaseId, (plan) => moveReleaseDay(plan, newDay)),
+    applyProposals(releaseId, accepted) {
+      const current = get(releaseId)
+      const found = find(releaseId)
+      if (!current || !found) throw new Error(`No release with id ${releaseId}`)
+      const next = applyProposals(current.plan, found.playbook, accepted, today())
+      transaction(() => {
+        if (JSON.stringify(next.cadence) !== JSON.stringify(current.plan.cadence)) {
+          updateCadence.run(JSON.stringify(next.cadence), releaseId)
+        }
+        updateBoosts.run(JSON.stringify(next.budget.boosts ?? []), releaseId)
+        saveSteps(releaseId, current.plan.steps, next.steps)
+        // Moved steps keep their row; their new day and status are saved here.
+        next.steps.forEach((s, position) => updateStep.run(position, s.dueDate, s.status, s.movedFrom, releaseId, s.stepId))
+      })
+      return mustChange(releaseId, (plan) => plan)
+    },
+    close(releaseId) {
+      if (!find(releaseId)) throw new Error(`No release with id ${releaseId}`)
+      updateStatus.run('closed', releaseId)
+    }
   }
 }
 
@@ -284,6 +316,14 @@ function withNewlyEligible(stored: PlanStep[], rebuilt: PlanStep[], hidden: stri
     steps.splice(at === -1 ? steps.length : at, 0, s)
   }
   return steps
+}
+
+/** The budget split with the boosts accepted proposals spent taken out of the held-back money. */
+function withBoosts(budget: BudgetSplit, stored: string): BudgetSplit {
+  const boosts = JSON.parse(stored) as BudgetBoost[]
+  if (boosts.length === 0) return budget
+  const spent = boosts.reduce((sum, b) => sum + b.amount, 0)
+  return { ...budget, heldBack: Math.round((budget.heldBack - spent) * 100) / 100, boosts }
 }
 
 function checkOverrides(input: Partial<ReleaseOverrides>): ReleaseOverrides {

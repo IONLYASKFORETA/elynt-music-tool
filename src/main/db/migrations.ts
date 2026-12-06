@@ -429,5 +429,14 @@ export const migrations: Migration[] = [
         sent_at TEXT NOT NULL
       );
     `
+  },
+  {
+    version: 24,
+    name: 'release budget boosts',
+    // R+7 proposals (R9): held-back budget the owner agreed to spend, as a JSON list of
+    // { amount, on }. Proposals and the retrospective live on check_ins (migration 20).
+    sql: `
+      ALTER TABLE releases ADD COLUMN budget_boosts TEXT NOT NULL DEFAULT '[]';
+    `
   }
 ]

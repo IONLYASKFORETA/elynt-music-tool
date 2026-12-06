@@ -5,6 +5,7 @@ import {
   deriveNumbers,
   isCheckInKind,
   metricsOf,
+  nextSingleSuggestion,
   normalizeCheckInNumbers,
   pastReleaseNumbers,
   type CheckIn,
@@ -12,8 +13,11 @@ import {
   type CheckInKind,
   type CheckInNumbers,
   type DerivedNumbers,
-  type PastNumbers
+  type PastNumbers,
+  type Retrospective
 } from '../shared/check-in'
+import type { Proposal } from '../shared/proposals'
+import { localDay } from '../shared/release-plan'
 import { DEFAULT_GOAL, GOALS, type GoalId } from '../shared/profile'
 import type { SuiteDatabase } from './db/database'
 import type { ProfileStore } from './profile'
@@ -30,6 +34,23 @@ export interface CheckInStore {
    * onto the artist profile.
    */
   save(releaseId: number, kind: CheckInKind, numbers: Record<string, unknown>): CheckIn
+  /** Saves the R+7 proposals, with the owner's choices. The R+7 check-in must be saved. */
+  setProposals(releaseId: number, proposals: Proposal[]): CheckIn
+  /** Saves the R+28 retrospective. The R+28 check-in must be saved. */
+  setRetrospective(releaseId: number, retrospective: Retrospective): CheckIn
+  /**
+   * The newest retrospective from a release before this one (by release day), which the release's
+   * coaching and drafts read. Null when no earlier release has one.
+   */
+  latestRetrospective(releaseId: number): LatestRetrospective | null
+}
+
+export interface LatestRetrospective {
+  releaseId: number
+  trackTitle: string
+  /** YYYY-MM-DD. */
+  releaseDay: string
+  retrospective: Retrospective
 }
 
 export interface CheckInStoreDeps {
@@ -42,6 +63,7 @@ interface CheckInRow {
   kind: CheckInKind
   numbers: string
   derived: string
+  proposals: string | null
   retrospective: string | null
   saved_at: string
 }
@@ -67,6 +89,14 @@ export function createCheckInStore(db: SuiteDatabase, { profile, now = () => new
     INSERT INTO check_ins (release_id, kind, numbers, derived, saved_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (release_id, kind) DO UPDATE SET
       numbers = excluded.numbers, derived = excluded.derived, saved_at = excluded.saved_at
+  `)
+  const updateProposals = db.prepare('UPDATE check_ins SET proposals = ? WHERE release_id = ? AND kind = ?')
+  const updateRetrospective = db.prepare('UPDATE check_ins SET retrospective = ? WHERE release_id = ? AND kind = ?')
+  const readLatestRetro = db.prepare(`
+    SELECT c.release_id, c.retrospective, r.release_day, t.title FROM check_ins c
+    JOIN releases r ON r.id = c.release_id JOIN tracks t ON t.id = r.track_id
+    WHERE c.kind = 'd28' AND c.retrospective IS NOT NULL AND c.release_id != ? AND r.release_day < ?
+    ORDER BY r.release_day DESC, r.id DESC LIMIT 1
   `)
   const updateDerived = db.prepare('UPDATE check_ins SET derived = ? WHERE release_id = ? AND kind = ?')
 
@@ -109,7 +139,9 @@ export function createCheckInStore(db: SuiteDatabase, { profile, now = () => new
         row.kind === 'baseline'
           ? null
           : compareWithPast(metricsOf(numbers, derived), pastFor(row.release_id, row.kind, info.release_day), goal),
-      retrospective: row.retrospective,
+      proposals: row.proposals ? (JSON.parse(row.proposals) as Proposal[]) : [],
+      nextSingle: row.kind === 'd7' ? nextSingleSuggestion(info.release_day, localDay(new Date(row.saved_at))) : null,
+      retrospective: row.retrospective ? (JSON.parse(row.retrospective) as Retrospective) : null,
       savedAt: row.saved_at
     }
   }
@@ -119,8 +151,33 @@ export function createCheckInStore(db: SuiteDatabase, { profile, now = () => new
     return row ? toCheckIn(row) : null
   }
 
+  const mustGet = (releaseId: number, kind: CheckInKind, name: string): CheckIn => {
+    const found = get(releaseId, kind)
+    if (!found) throw new Error(`Save the ${name} first`)
+    return found
+  }
+
   return {
     get,
+    setProposals(releaseId, proposals) {
+      mustGet(releaseId, 'd7', 'R+7 check-in')
+      updateProposals.run(JSON.stringify(proposals), releaseId, 'd7')
+      return get(releaseId, 'd7') as CheckIn
+    },
+    setRetrospective(releaseId, retrospective) {
+      mustGet(releaseId, 'd28', 'R+28 check-in')
+      updateRetrospective.run(JSON.stringify(retrospective), releaseId, 'd28')
+      return get(releaseId, 'd28') as CheckIn
+    },
+    latestRetrospective(releaseId) {
+      const info = releaseInfo(releaseId)
+      const row = readLatestRetro.get(releaseId, info.release_day) as
+        | { release_id: number; retrospective: string; release_day: string; title: string }
+        | undefined
+      return row
+        ? { releaseId: row.release_id, trackTitle: row.title, releaseDay: row.release_day, retrospective: JSON.parse(row.retrospective) as Retrospective }
+        : null
+    },
     list(releaseId) {
       const rows = readAll.all(releaseId) as unknown as CheckInRow[]
       return rows.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)).map(toCheckIn)

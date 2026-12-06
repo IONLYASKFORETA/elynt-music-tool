@@ -77,7 +77,10 @@ const api: ElyntApi = {
   },
   checkIns: {
     list: (releaseId) => ipcRenderer.invoke(channels.listCheckIns, releaseId),
-    save: (releaseId, kind, numbers) => ipcRenderer.invoke(channels.saveCheckIn, releaseId, kind, numbers)
+    save: (releaseId, kind, numbers) => ipcRenderer.invoke(channels.saveCheckIn, releaseId, kind, numbers),
+    propose: (releaseId) => ipcRenderer.invoke(channels.proposeCheckInChanges, releaseId),
+    decide: (releaseId, proposalId, decision) => ipcRenderer.invoke(channels.decideProposal, releaseId, proposalId, decision),
+    retrospect: (releaseId) => ipcRenderer.invoke(channels.writeRetrospective, releaseId)
   },
   exports: {
     chooseOutput: (trackTitle, format) => ipcRenderer.invoke(channels.chooseExportOutput, trackTitle, format),

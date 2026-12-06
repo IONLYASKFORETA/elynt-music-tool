@@ -1,5 +1,6 @@
 import { PHASES, type Eligibility, type PhaseId, type Playbook, type PlaybookStep } from './playbook'
 import { DEFAULT_GOAL, type ArtistProfile, type GoalId } from './profile'
+import type { BudgetBoost } from './proposals'
 import type { ReleaseOverrides } from './release'
 import type { SubgenreId } from './subgenres'
 
@@ -71,6 +72,8 @@ export interface BudgetSplit {
   djPool: number
   /** Kept for a boost once something starts working (the R+7 check-in can propose spending it). */
   heldBack: number
+  /** What accepted R+7 proposals spent from the held-back budget; missing when nothing was spent. */
+  boosts?: BudgetBoost[]
 }
 
 /** The default split: about $50 for curator reviews and $10 for a DJ pool, scaled down below $60. */
@@ -82,7 +85,7 @@ export function splitBudget(total: number): BudgetSplit {
 }
 
 /** Which outreach steps the budget lines pay for. */
-const BUDGET_STEPS: Record<string, keyof Omit<BudgetSplit, 'total' | 'heldBack'>> = {
+const BUDGET_STEPS: Record<string, keyof Omit<BudgetSplit, 'total' | 'heldBack' | 'boosts'>> = {
   'curator-reviews': 'curatorReviews',
   'dj-promo-pool': 'djPool'
 }

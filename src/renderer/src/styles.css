@@ -428,6 +428,10 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .check-in-compare { border-collapse: collapse; font-size: 13px; }
 .check-in-compare th, .check-in-compare td { text-align: left; padding: 4px 12px 4px 0; }
 .check-in-compare .for-goal td:first-child { font-weight: 600; }
+.check-in-proposals ul, .check-in-retro ul { margin: 4px 0; padding-left: 18px; }
+.check-in-proposals .proposal { margin-bottom: 8px; }
+.check-in-proposals .proposal.rejected strong { color: var(--muted); text-decoration: line-through; }
+.check-in-retro h5 { margin: 8px 0 2px; }
 
 /* Reminder settings (R10) */
 .reminder-settings { margin-top: 24px; }

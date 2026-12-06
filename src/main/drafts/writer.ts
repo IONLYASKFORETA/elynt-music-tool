@@ -1,4 +1,5 @@
 import type { TrackAnalysis } from '../../shared/analysis'
+import { retrospectiveText, type Retrospective } from '../../shared/check-in'
 import { checkDraft, DRAFT_SPECS, type DraftFacts, type RuleBreak, type StepCoaching } from '../../shared/drafts'
 import { formatOffset, type DraftKind, type PlaybookStep } from '../../shared/playbook'
 import { CAPS, EMOJI_USE, GOALS, PAST_RELEASE_NUMBERS, PLATFORMS, TONES, type ArtistProfile } from '../../shared/profile'
@@ -20,6 +21,8 @@ export interface DraftContext {
   step: PlaybookStep
   /** The release's track description, which every later draft builds on. Null until written. */
   trackDescription: string | null
+  /** The latest retrospective from an earlier release, which this plan learns from. */
+  lastRetrospective?: { trackTitle: string; retrospective: Retrospective } | null
 }
 
 export interface WriterDeps {
@@ -197,6 +200,8 @@ function contextBlock(context: DraftContext): string {
     audienceLine(profile),
     `Goal: ${GOALS.find((g) => g.id === profile.defaultGoal)?.name ?? GOALS[0].name}`,
     analysis && trackLine(analysis),
+    context.lastRetrospective &&
+      `What the artist learned from their last release, "${context.lastRetrospective.trackTitle}" (use it where it fits this step):\n${retrospectiveText(context.lastRetrospective.retrospective)}`,
     context.trackDescription && `Track description (build on it so every draft tells the same story):\n${context.trackDescription}`
   ]
   return lines.filter(Boolean).join('\n')

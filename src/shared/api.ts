@@ -11,6 +11,7 @@ import type { CoverArt, MediaItem } from './media'
 import type { MixSetup } from './mix-setup'
 import type { ArtistProfile } from './profile'
 import type { Release, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
+import type { Cadence } from './release-plan'
 import type { StepAction } from './release-plan-actions'
 import type { SplitJob, Stem } from './stems'
 import type { SubjectImage, SubjectImageRequest, SubjectJob } from './subject-images'
@@ -77,6 +78,8 @@ export interface ElyntApi {
     get(releaseId: number): Promise<ReleaseWithPlan | null>
     /** Builds the plan from the newest playbook and saves it. Rejects an unknown track or a bad date. */
     start(input: StartRelease): Promise<ReleaseWithPlan>
+    /** Sets the posting cadence and rebuilds the posting days from today on. */
+    setCadence(releaseId: number, cadence: Cadence): Promise<ReleaseWithPlan>
     /** The release brought up to today: passed steps marked missed, with anything a missed hard deadline lost. */
     openToday(releaseId: number): Promise<ReleaseToday | null>
     /** Done, skip, move or reopen one step. Warnings for hard deadlines are the window's job (stepActionWarning). */
@@ -246,6 +249,7 @@ export const channels = {
   listReleases: 'releases:list',
   getRelease: 'releases:get',
   startRelease: 'releases:start',
+  setReleaseCadence: 'releases:set-cadence',
   openReleaseToday: 'releases:open-today',
   actOnPlanStep: 'releases:act-on-step',
   moveReleaseDay: 'releases:move-release-day',

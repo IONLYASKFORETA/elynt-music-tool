@@ -359,6 +359,9 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .plan-stats strong { color: var(--text); }
 .plan-move-day { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .plan-lost { border: 1px solid #ff3d5a; background: #2a0b12; color: #ffd0d8; border-radius: 6px; padding: 10px 12px; margin: 8px 0; }
+.plan-warning { border: 1px solid #ffb347; background: #2a1d0b; color: #ffe2b8; border-radius: 6px; padding: 10px 12px; margin: 8px 0; }
+.plan-settings, .release-overrides { margin: 8px 0; }
+.plan-settings summary, .release-overrides summary { cursor: pointer; color: var(--muted); }
 .step-actions { grid-column: 2; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-top: 6px; }
 .step-done .step-title, .step-skipped .step-title { color: var(--muted); text-decoration: line-through; }
 .badge-status-done { color: #3dffb4; }

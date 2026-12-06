@@ -22,6 +22,8 @@ import { createMediaShelf } from './media-shelf'
 import { createMixSetupStore } from './mix-setup'
 import { createProfileStore } from './profile'
 import { createReleaseStore } from './releases'
+import { createCheckInStore } from './check-ins'
+import type { CheckInKind } from '../shared/check-in'
 import type { PresetLevel } from '../shared/vision-history'
 import { createPresetStore, createVisionHistoryStore } from './vision-history'
 import { isKeyName } from '../shared/keys'
@@ -108,6 +110,7 @@ function start(): void {
   const profile = createProfileStore(db)
   const mixSetup = createMixSetupStore(db, tracks)
   const releases = createReleaseStore(db, { tracks, profile })
+  const checkIns = createCheckInStore(db, { profile })
   // Keys stay in the Windows credential vault (ADR 0001). Every Claude and Gemini call is costed in api_usage.
   const keys = createApiKeys(createCredentialVault())
   const usage = createUsageLog(db)
@@ -547,6 +550,10 @@ function start(): void {
   )
   ipcMain.handle(channels.moveReleaseDay, (_event, releaseId: number, newDay: string) =>
     releases.moveReleaseDay(Number(releaseId), String(newDay))
+  )
+  ipcMain.handle(channels.listCheckIns, (_event, releaseId: number) => checkIns.list(Number(releaseId)))
+  ipcMain.handle(channels.saveCheckIn, (_event, releaseId: number, kind: CheckInKind, numbers: unknown) =>
+    checkIns.save(Number(releaseId), kind, typeof numbers === 'object' && numbers !== null ? (numbers as Record<string, unknown>) : {})
   )
 
   const visionHistory = createVisionHistoryStore(db)

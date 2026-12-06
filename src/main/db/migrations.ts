@@ -315,5 +315,25 @@ export const migrations: Migration[] = [
       ALTER TABLE releases ADD COLUMN cadence TEXT;
       ALTER TABLE artist_profile ADD COLUMN spotify_streams_28d INTEGER;
     `
+  },
+  {
+    version: 20,
+    name: 'check-ins',
+    // Release Assistant check-ins (R8): one row per release and kind (baseline on release day,
+    // d7, d28). numbers holds what was typed in, every field nullable; derived holds save rate,
+    // streams per listener and follower gain as of the last save. proposals (R+7) and
+    // retrospective (R+28) are written by the check-in analyst (R9).
+    sql: `
+      CREATE TABLE check_ins (
+        release_id    INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
+        kind          TEXT NOT NULL CHECK (kind IN ('baseline', 'd7', 'd28')),
+        numbers       TEXT NOT NULL,
+        derived       TEXT NOT NULL,
+        proposals     TEXT,
+        retrospective TEXT,
+        saved_at      TEXT NOT NULL,
+        PRIMARY KEY (release_id, kind)
+      );
+    `
   }
 ]

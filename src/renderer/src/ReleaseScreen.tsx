@@ -25,6 +25,8 @@ import {
   type TodayView
 } from '../../shared/release-plan-actions'
 import type { Track } from '../../shared/track'
+import { checkInKindOfStep } from '../../shared/check-in'
+import { CheckInForm } from './CheckInForm'
 
 function message(e: unknown): string {
   return String(e).replace(/^Error: Error invoking remote method '[^']+': (Error: )?/, '')
@@ -51,6 +53,8 @@ type PlanTab = (typeof PLAN_TABS)[number]['id']
 
 /** The open plan, for step details that show plan-wide things such as the budget split. */
 const PlanContext = createContext<ReleasePlan | null>(null)
+/** The release whose plan is showing, for step parts that save to it (check-in forms). */
+const ReleaseIdContext = createContext<number | null>(null)
 
 function dollars(amount: number): string {
   return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`
@@ -323,11 +327,13 @@ function ReleasePlanView({ releaseId }: { releaseId: number }) {
           </button>
         ))}
       </div>
-      <PlanContext.Provider value={plan}>
-        {tab === 'today' && <Today view={view} today={data.today} onAct={act} />}
-        {tab === 'timeline' && <Timeline plan={plan} onAct={act} />}
-        {tab === 'board' && <Board plan={plan} today={data.today} onAct={act} />}
-      </PlanContext.Provider>
+      <ReleaseIdContext.Provider value={releaseId}>
+        <PlanContext.Provider value={plan}>
+          {tab === 'today' && <Today view={view} today={data.today} onAct={act} />}
+          {tab === 'timeline' && <Timeline plan={plan} onAct={act} />}
+          {tab === 'board' && <Board plan={plan} today={data.today} onAct={act} />}
+        </PlanContext.Provider>
+      </ReleaseIdContext.Provider>
     </section>
   )
 }
@@ -536,6 +542,8 @@ const STATUS_NAMES: Record<PlanStep['status'], string | null> = {
 function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
   const [moveTo, setMoveTo] = useState('')
   const plan = useContext(PlanContext)
+  const releaseId = useContext(ReleaseIdContext)
+  const checkInKind = checkInKindOfStep(s.stepId)
   const budget = plan ? stepBudget(plan, s.stepId) : null
   const when = s.step.when
   const rule = 'rule' in when ? STEP_RULES.find((r) => r.id === when.rule) : null
@@ -561,6 +569,20 @@ function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
           <dt>Budget</dt>
           <dd>
             {budget === 0 ? 'No money set aside: use the free options.' : `${dollars(budget)} from this release’s budget.`}
+          </dd>
+        </>
+      )}
+      {checkInKind && releaseId !== null && (
+        <>
+          <dt>Check-in</dt>
+          <dd>
+            <CheckInForm
+              releaseId={releaseId}
+              kind={checkInKind}
+              onSaved={() => {
+                if (s.status !== 'done') onAct(s, { kind: 'done' })
+              }}
+            />
           </dd>
         </>
       )}

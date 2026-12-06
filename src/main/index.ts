@@ -26,6 +26,8 @@ import { createMediaShelf } from './media-shelf'
 import { createMixSetupStore } from './mix-setup'
 import { createProfileStore } from './profile'
 import { createReleaseStore } from './releases'
+import { createCheckInStore } from './check-ins'
+import type { CheckInKind } from '../shared/check-in'
 import type { PresetLevel } from '../shared/vision-history'
 import { createPresetStore, createVisionHistoryStore } from './vision-history'
 import { isKeyName } from '../shared/keys'
@@ -37,6 +39,7 @@ import { CLIP_EXTENSIONS, IMAGE_EXTENSIONS } from '../shared/media'
 import { REFERENCE_EXTENSIONS, type MixSetup } from '../shared/mix-setup'
 import type { ArtistProfile } from '../shared/profile'
 import type { StartRelease } from '../shared/release'
+import type { Cadence } from '../shared/release-plan'
 import { parseStepAction, type StepAction } from '../shared/release-plan-actions'
 import { createTrackStems, type StemSplitter } from './stems'
 import { createSubjectImages, type SubjectGenerator } from './subject-images'
@@ -111,6 +114,7 @@ function start(): void {
   const profile = createProfileStore(db)
   const mixSetup = createMixSetupStore(db, tracks)
   const releases = createReleaseStore(db, { tracks, profile })
+  const checkIns = createCheckInStore(db, { profile })
   // Keys stay in the Windows credential vault (ADR 0001). Every Claude and Gemini call is costed in api_usage.
   const keys = createApiKeys(createCredentialVault())
   const usage = createUsageLog(db)
@@ -574,7 +578,15 @@ function start(): void {
   ipcMain.handle(channels.listReleases, () => releases.list())
   ipcMain.handle(channels.getRelease, (_event, releaseId: number) => releases.get(releaseId))
   ipcMain.handle(channels.startRelease, (_event, input: StartRelease) =>
-    releases.start({ trackId: Number(input.trackId), releaseDay: String(input.releaseDay) })
+    releases.start({
+      trackId: Number(input.trackId),
+      releaseDay: String(input.releaseDay),
+      overrides: input.overrides ?? {},
+      compress: input.compress === true
+    })
+  )
+  ipcMain.handle(channels.setReleaseCadence, (_event, releaseId: number, cadence: Cadence) =>
+    releases.setCadence(Number(releaseId), cadence)
   )
   ipcMain.handle(channels.openReleaseToday, (_event, releaseId: number) => releases.openToday(Number(releaseId)))
   ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) =>
@@ -582,6 +594,10 @@ function start(): void {
   )
   ipcMain.handle(channels.moveReleaseDay, (_event, releaseId: number, newDay: string) =>
     releases.moveReleaseDay(Number(releaseId), String(newDay))
+  )
+  ipcMain.handle(channels.listCheckIns, (_event, releaseId: number) => checkIns.list(Number(releaseId)))
+  ipcMain.handle(channels.saveCheckIn, (_event, releaseId: number, kind: CheckInKind, numbers: unknown) =>
+    checkIns.save(Number(releaseId), kind, typeof numbers === 'object' && numbers !== null ? (numbers as Record<string, unknown>) : {})
   )
 
   const visionHistory = createVisionHistoryStore(db)

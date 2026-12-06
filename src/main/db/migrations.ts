@@ -301,6 +301,22 @@ export const migrations: Migration[] = [
     `
   },
   {
+    version: 15,
+    name: 'release plan rules',
+    // Release Assistant plan rules (R2). planned_on is the day the plan was built, so the
+    // short-notice rule reads the same every time the plan is rebuilt. cadence is the owner's
+    // posting cadence as JSON, null for the default. hidden_steps lists, as JSON, the playbook
+    // steps the owner didn't qualify for; each joins the plan once the profile qualifies. Streams
+    // in the last 28 days gate Marquee and Showcase.
+    sql: `
+      ALTER TABLE releases ADD COLUMN planned_on TEXT;
+      ALTER TABLE releases ADD COLUMN hidden_steps TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE releases ADD COLUMN compressed INTEGER NOT NULL DEFAULT 0 CHECK (compressed IN (0, 1));
+      ALTER TABLE releases ADD COLUMN cadence TEXT;
+      ALTER TABLE artist_profile ADD COLUMN spotify_streams_28d INTEGER;
+    `
+  },
+  {
     version: 18,
     name: 'export queue',
     // The export queue (V17): videos waiting to render, oldest first, one at a time. Any tool can
@@ -327,6 +343,26 @@ export const migrations: Migration[] = [
       CREATE INDEX export_queue_status ON export_queue (status, id);
       CREATE INDEX export_queue_track ON export_queue (track_id);
       CREATE INDEX export_queue_batch ON export_queue (batch);
+    `
+  },
+  {
+    version: 20,
+    name: 'check-ins',
+    // Release Assistant check-ins (R8): one row per release and kind (baseline on release day,
+    // d7, d28). numbers holds what was typed in, every field nullable; derived holds save rate,
+    // streams per listener and follower gain as of the last save. proposals (R+7) and
+    // retrospective (R+28) are written by the check-in analyst (R9).
+    sql: `
+      CREATE TABLE check_ins (
+        release_id    INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
+        kind          TEXT NOT NULL CHECK (kind IN ('baseline', 'd7', 'd28')),
+        numbers       TEXT NOT NULL,
+        derived       TEXT NOT NULL,
+        proposals     TEXT,
+        retrospective TEXT,
+        saved_at      TEXT NOT NULL,
+        PRIMARY KEY (release_id, kind)
+      );
     `
   }
 ]

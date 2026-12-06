@@ -4,6 +4,7 @@
  * "Format" is used here, not "preset": a Preset is a saved visualizer look
  * (GLOSSARY.md).
  */
+import type { RenderPlan } from './export-presets'
 import type { FormatId } from './formats'
 
 export type ExportFormatId = 'youtube-4k60' | 'youtube-1080p60'
@@ -63,7 +64,9 @@ export function frameTime(n: number, fps: number): number {
   return n / fps
 }
 
-export interface ExportRequest {
+/** An export of a whole track (or its first part) in one of the export formats. */
+export interface FormatExportRequest {
+  plan?: undefined
   trackId: number
   format: ExportFormatId
   encoder: VideoEncoder
@@ -73,6 +76,16 @@ export interface ExportRequest {
   /** Render only the first part of the track (benchmarks and smoke tests). */
   limitSeconds?: number
 }
+
+/** An export the export queue planned from an export preset (V17): its size, cut and sound are in the plan. */
+export interface PlannedExportRequest {
+  trackId: number
+  plan: RenderPlan
+  encoder: VideoEncoder
+  outputPath: string
+}
+
+export type ExportRequest = FormatExportRequest | PlannedExportRequest
 
 export interface ExportJob {
   jobId: string

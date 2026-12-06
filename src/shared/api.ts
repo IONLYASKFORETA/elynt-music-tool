@@ -2,6 +2,8 @@ import type { CheckIn, CheckInKind } from './check-in'
 import type { BenchConfig, BenchReport, FileCheck } from './bench'
 import type { SafeZones } from './formats'
 import type { ExportFormatId, ExportJob, ExportRequest, ExportResult } from './export'
+import type { ExportPresets } from './export-presets'
+import type { ExportQueueRequest, QueuedExport } from './export-queue'
 import type { TrackAnalysis, TrackAnalysisState } from './analysis'
 import type { AudioProbe, HelperStatus } from './helper'
 import type { KeyName, KeyStatus, KeyTestResult } from './keys'
@@ -109,6 +111,32 @@ export interface ElyntApi {
     cancel(jobId: string): Promise<void>
     /** Shows a finished video in Explorer. */
     reveal(path: string): Promise<void>
+  }
+  /**
+   * The export queue (V17): renders waiting their turn, run one at a time in the background by
+   * the window. Every tool adds renders through `add` with one request type (the Release
+   * Assistant's clip requests too). Finished videos stay attached to their track.
+   */
+  exportQueue: {
+    /** The export presets as data: the owner's export-presets.json beside the database, else the shipped ones. */
+    presets(): Promise<ExportPresets>
+    /** Plans and queues every render, or none: rejects with a reason the UI can show. */
+    add(request: ExportQueueRequest): Promise<QueuedExport[]>
+    list(filter?: { trackId?: number; batch?: string }): Promise<QueuedExport[]>
+    /** A track's finished videos, newest first. */
+    files(trackId: number): Promise<QueuedExport[]>
+    cancel(id: number): Promise<QueuedExport>
+    retry(id: number): Promise<QueuedExport>
+    /** For the window's runner: starts the oldest waiting render, or null. */
+    claimNext(): Promise<QueuedExport | null>
+    progress(id: number, framesDone: number): Promise<void>
+    /** The render's file is finished; it is attached to the track. */
+    complete(id: number): Promise<void>
+    fail(id: number, message: string): Promise<void>
+    /** Shows a finished video from the queue in Explorer. */
+    reveal(id: number): Promise<void>
+    /** Calls back whenever a render is queued, moves on or reports progress. Returns a function that stops listening. */
+    onChange(listener: (item: QueuedExport) => void): () => void
   }
   visualizer: {
     /** The safe zones per format (V16): the owner's safe-zones.json beside the database, else the shipped margins. Read fresh each call. */
@@ -292,6 +320,18 @@ export const channels = {
   finishExport: 'exports:finish',
   cancelExport: 'exports:cancel',
   revealExport: 'exports:reveal',
+  exportPresets: 'export-queue:presets',
+  addToExportQueue: 'export-queue:add',
+  listExportQueue: 'export-queue:list',
+  exportQueueFiles: 'export-queue:files',
+  cancelQueuedExport: 'export-queue:cancel',
+  retryQueuedExport: 'export-queue:retry',
+  claimQueuedExport: 'export-queue:claim',
+  queuedExportProgress: 'export-queue:progress',
+  completeQueuedExport: 'export-queue:complete',
+  failQueuedExport: 'export-queue:fail',
+  revealQueuedExport: 'export-queue:reveal',
+  exportQueueChanged: 'export-queue:changed',
   safeZones: 'visualizer:safe-zones',
   benchConfig: 'bench:config',
   benchCheckFile: 'bench:check-file',

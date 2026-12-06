@@ -1,5 +1,7 @@
 import { EXPORT_FORMATS, type ExportFormatId, type ExportResult, type VideoEncoder } from '../../../shared/export'
+import type { RenderPlan } from '../../../shared/export-presets'
 import { formatLayout } from '../../../shared/formats'
+import { blendFrames, clipFrame } from './clip-render'
 import type { Track } from '../../../shared/track'
 import { featuresAt, type MonoAudio } from './audio-features'
 import { pumpFrames } from './frame-pump'
@@ -95,5 +97,60 @@ export async function decodeForExport(trackId: number): Promise<MonoAudio & { du
     return { ...mono, duration: buffer.duration }
   } finally {
     void context.close()
+  }
+}
+
+export interface ClipExportOptions {
+  track: Track
+  /** The vision as the render's variant draws it, with its credits. */
+  vision: Vision
+  signals: TrackSignals
+  /** From the export queue: size, rate, cut, loop and sound (V17). */
+  plan: RenderPlan
+  encoder: VideoEncoder
+  outputPath: string
+  audio: MonoAudio & { duration: number }
+  onProgress?(progress: ExportProgress): void
+  signal?: AbortSignal
+}
+
+/**
+ * Renders one planned clip from the export queue: frame n is the vision at the clip's start plus
+ * n / fps, laid out in the plan's format. A loop's last frames are blended with the frames just
+ * before its start, so it plays round without a jump.
+ */
+export async function exportClip(options: ClipExportOptions): Promise<ExportRun> {
+  const { track, vision, signals, plan, audio, signal } = options
+  const renderer = await SceneRenderer.create()
+  const job = await window.elynt.exports.start({ trackId: track.id, plan, encoder: options.encoder, outputPath: options.outputPath })
+  try {
+    renderer.setRenderSize(job.width, job.height)
+    await renderer.loadImages(visionImages(vision))
+    const layout = formatLayout(await window.elynt.visualizer.safeZones(), plan.layout)
+    const size = renderer.renderSize
+    const draw = (t: number) => renderer.renderExactPixels(planVisionFrame(vision, featuresAt(audio, t), t, size, signals, layout))
+    const started = performance.now()
+    const elapsed = () => (performance.now() - started) / 1000
+    await pumpFrames({
+      frames: job.frames,
+      fps: job.fps,
+      signal,
+      render: async (_t, n) => {
+        const frame = clipFrame(plan, n)
+        const pixels = draw(frame.t)
+        if (!frame.blend) return pixels
+        const other = draw(frame.blend.t)
+        return blendFrames(await pixels, await other, frame.blend.weight)
+      },
+      write: (frame) => window.elynt.exports.writeFrame(job.jobId, frame),
+      onProgress: (framesWritten) => options.onProgress?.({ framesWritten, frames: job.frames, elapsed: elapsed() })
+    })
+    const result = await window.elynt.exports.finish(job.jobId)
+    return { ...result, videoSeconds: job.frames / job.fps, elapsed: elapsed() }
+  } catch (error) {
+    await window.elynt.exports.cancel(job.jobId).catch(() => {})
+    throw error
+  } finally {
+    renderer.destroy()
   }
 }

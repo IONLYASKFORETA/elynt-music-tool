@@ -317,6 +317,35 @@ export const migrations: Migration[] = [
     `
   },
   {
+    version: 18,
+    name: 'export queue',
+    // The export queue (V17): videos waiting to render, oldest first, one at a time. Any tool can
+    // ask (requested_by); renders from one request share a batch. spec and plan are JSON
+    // (RenderSpec, RenderPlan). A done row is a finished video attached to its track.
+    sql: `
+      CREATE TABLE export_queue (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch        TEXT NOT NULL,
+        track_id     INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        requested_by TEXT NOT NULL,
+        preset       TEXT NOT NULL,
+        spec         TEXT NOT NULL,
+        plan         TEXT NOT NULL,
+        status       TEXT NOT NULL DEFAULT 'queued'
+          CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+        frames_done  INTEGER NOT NULL DEFAULT 0,
+        output_path  TEXT,
+        bytes        INTEGER,
+        error        TEXT,
+        queued_at    TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+      );
+      CREATE INDEX export_queue_status ON export_queue (status, id);
+      CREATE INDEX export_queue_track ON export_queue (track_id);
+      CREATE INDEX export_queue_batch ON export_queue (batch);
+    `
+  },
+  {
     version: 20,
     name: 'check-ins',
     // Release Assistant check-ins (R8): one row per release and kind (baseline on release day,

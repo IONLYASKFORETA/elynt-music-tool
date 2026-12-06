@@ -8,6 +8,10 @@ import type { BenchConfig, BenchReport } from '../shared/bench'
 import { EXPORT_FORMATS, isExportFormatId, type ExportRequest } from '../shared/export'
 import { benchPassed, formatBenchReport, lumaPsnr, parseBenchArgs } from './export/bench'
 import { createVideoExports } from './export/exports'
+import { loadExportPresets } from './export/presets'
+import { createExportQueue } from './export/queue'
+import type { ExportQueueRequest } from '../shared/export-queue'
+import { stat } from 'node:fs/promises'
 import { decodeFrame, probeExport, resolveFfmpegPath } from './export/ffmpeg'
 import { channels } from '../shared/api'
 import type { TrackAnalysis, TrackAnalysisState } from '../shared/analysis'
@@ -350,6 +354,46 @@ function start(): void {
     limitSeconds: bench.limitSeconds,
     outDir: mkdtempSync(join(tmpdir(), 'elynt-bench-videos-'))
   }
+  // The export queue (V17). Presets are read fresh, so an edited export-presets.json applies at once.
+  const exportPresets = () => loadExportPresets(join(app.getPath('userData'), 'export-presets.json'))
+  const exportQueue = createExportQueue({
+    db,
+    tracks,
+    analysisFor: (trackId) => analysisStore.get(trackId)?.analysis ?? null,
+    hasVision: (trackId) => visionStore.getWorking(trackId) !== null,
+    presets: exportPresets,
+    outputDir: join(app.getPath('videos'), 'Elynt'),
+    onChange: (item) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channels.exportQueueChanged, item)
+    }
+  })
+  const queuedOutput = (id: number) => {
+    const item = exportQueue.list().find((i) => i.id === id)
+    if (!item?.outputPath) throw new Error(`Export ${id} has no file.`)
+    return item.outputPath
+  }
+  ipcMain.handle(channels.exportPresets, () => exportPresets())
+  ipcMain.handle(channels.addToExportQueue, (_event, request: ExportQueueRequest) => exportQueue.add(request))
+  ipcMain.handle(channels.listExportQueue, (_event, filter?: { trackId?: number; batch?: string }) => exportQueue.list(filter ?? {}))
+  ipcMain.handle(channels.exportQueueFiles, (_event, trackId: number) => exportQueue.files(trackId))
+  ipcMain.handle(channels.cancelQueuedExport, (_event, id: number) => exportQueue.cancel(id))
+  ipcMain.handle(channels.retryQueuedExport, (_event, id: number) => exportQueue.retry(id))
+  ipcMain.handle(channels.claimQueuedExport, () => {
+    const item = exportQueue.claimNext()
+    if (item?.outputPath) mkdirSync(dirname(item.outputPath), { recursive: true })
+    return item
+  })
+  ipcMain.handle(channels.queuedExportProgress, (_event, id: number, framesDone: number) => exportQueue.progress(id, framesDone))
+  ipcMain.handle(channels.completeQueuedExport, async (_event, id: number) => {
+    const outputPath = queuedOutput(id)
+    exportQueue.complete(id, { outputPath, bytes: (await stat(outputPath)).size })
+  })
+  ipcMain.handle(channels.failQueuedExport, (_event, id: number, message: string) => exportQueue.fail(id, String(message)))
+  // Only a finished video the queue made, never an arbitrary path from the UI.
+  ipcMain.handle(channels.revealQueuedExport, (_event, id: number) => {
+    const item = exportQueue.list().find((i) => i.id === id)
+    if (item?.status === 'done' && item.outputPath) shell.showItemInFolder(item.outputPath)
+  })
   ipcMain.handle(channels.safeZones, () => loadSafeZones(join(app.getPath('userData'), 'safe-zones.json')))
   ipcMain.handle(channels.benchConfig, () => benchConfig)
   ipcMain.handle(channels.benchCheckFile, async (_event, path: string, frame: number, renders: Uint8Array[], width: number, height: number) => {

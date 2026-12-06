@@ -1,3 +1,4 @@
+import type { CheckIn, CheckInKind } from './check-in'
 import type { BenchConfig, BenchReport, FileCheck } from './bench'
 import type { SafeZones } from './formats'
 import type { ExportFormatId, ExportJob, ExportRequest, ExportResult } from './export'
@@ -11,6 +12,7 @@ import type { CoverArt, MediaItem } from './media'
 import type { MixSetup } from './mix-setup'
 import type { ArtistProfile } from './profile'
 import type { Release, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
+import type { Cadence } from './release-plan'
 import type { StepAction } from './release-plan-actions'
 import type { Draft, StepDrafts } from './drafts'
 import type { DraftKind } from './playbook'
@@ -79,6 +81,8 @@ export interface ElyntApi {
     get(releaseId: number): Promise<ReleaseWithPlan | null>
     /** Builds the plan from the newest playbook and saves it. Rejects an unknown track or a bad date. */
     start(input: StartRelease): Promise<ReleaseWithPlan>
+    /** Sets the posting cadence and rebuilds the posting days from today on. */
+    setCadence(releaseId: number, cadence: Cadence): Promise<ReleaseWithPlan>
     /** The release brought up to today: passed steps marked missed, with anything a missed hard deadline lost. */
     openToday(releaseId: number): Promise<ReleaseToday | null>
     /** Done, skip, move or reopen one step. Warnings for hard deadlines are the window's job (stepActionWarning). */
@@ -97,6 +101,16 @@ export interface ElyntApi {
     edit(draftId: number, text: string): Promise<Draft>
     /** Marks a draft used, when the owner copies it. */
     markUsed(draftId: number): Promise<Draft>
+  }
+  /** Release Assistant check-ins: the release-day baseline, R+7 and R+28. */
+  checkIns: {
+    /** A release's saved check-ins, in plan order. */
+    list(releaseId: number): Promise<CheckIn[]>
+    /**
+     * Saves a check-in form (blank fields are fine) and returns it with its derived numbers and
+     * comparison. Numbers may come as typed text ("1,200"). Follower counts and monthly listeners also update the artist profile.
+     */
+    save(releaseId: number, kind: CheckInKind, numbers: Record<string, number | string | null>): Promise<CheckIn>
   }
   /** Video export. The window renders frames; the main process owns FFmpeg and the file. */
   exports: {
@@ -260,6 +274,7 @@ export const channels = {
   listReleases: 'releases:list',
   getRelease: 'releases:get',
   startRelease: 'releases:start',
+  setReleaseCadence: 'releases:set-cadence',
   openReleaseToday: 'releases:open-today',
   actOnPlanStep: 'releases:act-on-step',
   moveReleaseDay: 'releases:move-release-day',
@@ -268,6 +283,8 @@ export const channels = {
   tweakDraft: 'drafts:tweak',
   editDraft: 'drafts:edit',
   markDraftUsed: 'drafts:mark-used',
+  listCheckIns: 'check-ins:list',
+  saveCheckIn: 'check-ins:save',
   getMixSetup: 'mix-setup:get',
   saveMixSetup: 'mix-setup:save',
   pickReferenceTracks: 'mix-setup:pick-reference-tracks',

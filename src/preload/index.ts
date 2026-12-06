@@ -57,6 +57,7 @@ const api: ElyntApi = {
     list: () => ipcRenderer.invoke(channels.listReleases),
     get: (releaseId) => ipcRenderer.invoke(channels.getRelease, releaseId),
     start: (input) => ipcRenderer.invoke(channels.startRelease, input),
+    setCadence: (releaseId, cadence) => ipcRenderer.invoke(channels.setReleaseCadence, releaseId, cadence),
     openToday: (releaseId) => ipcRenderer.invoke(channels.openReleaseToday, releaseId),
     actOnStep: (releaseId, stepId, action) => ipcRenderer.invoke(channels.actOnPlanStep, releaseId, stepId, action),
     moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay)
@@ -67,6 +68,10 @@ const api: ElyntApi = {
     tweak: (releaseId, stepId, draftId, note) => ipcRenderer.invoke(channels.tweakDraft, releaseId, stepId, draftId, note),
     edit: (draftId, text) => ipcRenderer.invoke(channels.editDraft, draftId, text),
     markUsed: (draftId) => ipcRenderer.invoke(channels.markDraftUsed, draftId)
+  },
+  checkIns: {
+    list: (releaseId) => ipcRenderer.invoke(channels.listCheckIns, releaseId),
+    save: (releaseId, kind, numbers) => ipcRenderer.invoke(channels.saveCheckIn, releaseId, kind, numbers)
   },
   exports: {
     chooseOutput: (trackTitle, format) => ipcRenderer.invoke(channels.chooseExportOutput, trackTitle, format),

@@ -359,6 +359,9 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .plan-stats strong { color: var(--text); }
 .plan-move-day { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .plan-lost { border: 1px solid #ff3d5a; background: #2a0b12; color: #ffd0d8; border-radius: 6px; padding: 10px 12px; margin: 8px 0; }
+.plan-warning { border: 1px solid #ffb347; background: #2a1d0b; color: #ffe2b8; border-radius: 6px; padding: 10px 12px; margin: 8px 0; }
+.plan-settings, .release-overrides { margin: 8px 0; }
+.plan-settings summary, .release-overrides summary { cursor: pointer; color: var(--muted); }
 .step-actions { grid-column: 2; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-top: 6px; }
 .step-done .step-title, .step-skipped .step-title { color: var(--muted); text-decoration: line-through; }
 .badge-status-done { color: #3dffb4; }
@@ -398,3 +401,13 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .draft-meta { margin: 4px 0 0; font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
 .draft-actions { grid-column: auto; }
 .draft-offline { margin: 0; }
+/* Check-in forms (R8) */
+.check-in { display: grid; gap: 12px; }
+.check-in-platform { border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; padding: 8px 12px 12px; display: grid; gap: 10px; }
+.check-in-platform legend { font-weight: 600; padding: 0 4px; }
+.check-in-field { display: grid; grid-template-columns: minmax(140px, 200px) 140px; gap: 4px 12px; align-items: center; }
+.check-in-where { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.check-in-results dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+.check-in-compare { border-collapse: collapse; font-size: 13px; }
+.check-in-compare th, .check-in-compare td { text-align: left; padding: 4px 12px 4px 0; }
+.check-in-compare .for-goal td:first-child { font-weight: 600; }

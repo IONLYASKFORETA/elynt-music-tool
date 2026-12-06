@@ -44,6 +44,8 @@ export interface ArtistProfile {
   audience: {
     followers: Partial<Record<PlatformId, number>>
     spotifyMonthlyListeners: number | null
+    /** Spotify streams across all songs in the last 28 days (Spotify for Artists). Gates Marquee and Showcase. */
+    spotifyStreamsLast28Days?: number | null
   }
   /** Default spend per release, in US dollars. */
   budgetPerRelease: number | null

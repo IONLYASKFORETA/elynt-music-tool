@@ -32,6 +32,7 @@ import { createDraftStore } from './drafts/store'
 import { releaseCosts } from './release-costs'
 import { DRAFT_KINDS, type DraftKind } from '../shared/playbook'
 import { createCheckInStore } from './check-ins'
+import { createCheckInReview } from './check-in-review'
 import { createReminderService } from './reminders'
 import { createAppTray } from './tray'
 import type { CheckInKind } from '../shared/check-in'
@@ -694,6 +695,8 @@ function start(): void {
     claude,
     releases,
     profile,
+    // A new plan's coaching and drafts read the latest retrospective from an earlier release (R9).
+    retrospective: (releaseId) => checkIns.latestRetrospective(releaseId),
     analysis: (trackId) => analysisStore.get(trackId)?.analysis ?? null,
     onReply: draftRecordDir
       ? (kind, reply) => {
@@ -725,6 +728,25 @@ function start(): void {
     return today
   })
   ipcMain.handle(channels.releaseCosts, () => releaseCosts({ releases, usage }))
+
+  // R+7 proposals and the R+28 retrospective (R9), on the strongest Claude tier, costed against the release.
+  const checkInReview = createCheckInReview({
+    claude,
+    releases,
+    checkIns,
+    profile,
+    onReply: draftRecordDir
+      ? (kind, reply) => {
+          mkdirSync(draftRecordDir, { recursive: true })
+          writeFileSync(join(draftRecordDir, `check-in-${kind}-${Date.now()}.json`), JSON.stringify(reply, null, 1))
+        }
+      : undefined
+  })
+  ipcMain.handle(channels.proposeCheckInChanges, (_event, releaseId: unknown) => checkInReview.propose(Number(releaseId)))
+  ipcMain.handle(channels.decideProposal, (_event, releaseId: unknown, proposalId: unknown, decision: unknown) =>
+    checkInReview.decide(Number(releaseId), String(proposalId), decision === 'accept' ? 'accept' : decision === 'reject' ? 'reject' : (String(decision) as never))
+  )
+  ipcMain.handle(channels.writeRetrospective, (_event, releaseId: unknown) => checkInReview.retrospect(Number(releaseId)))
 
   const visionHistory = createVisionHistoryStore(db)
   const presets = createPresetStore(db)

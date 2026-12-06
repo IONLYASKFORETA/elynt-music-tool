@@ -1,4 +1,4 @@
-import type { CheckIn, CheckInKind } from './check-in'
+import type { CheckIn, CheckInAnalysis, CheckInKind, ProposalDecision } from './check-in'
 import type { BenchConfig, BenchReport, FileCheck } from './bench'
 import type { SafeZones } from './formats'
 import type { ExportFormatId, ExportJob, ExportRequest, ExportResult } from './export'
@@ -141,6 +141,15 @@ export interface ElyntApi {
      * comparison. Numbers may come as typed text ("1,200"). Follower counts and monthly listeners also update the artist profile.
      */
     save(releaseId: number, kind: CheckInKind, numbers: Record<string, number | string | null>): Promise<CheckIn>
+    /**
+     * Has Claude (strongest tier) propose changes to the rest of the plan from the saved R+7
+     * check-in. Pending proposals are replaced; decided ones stay. Needs internet: `problem` says so.
+     */
+    propose(releaseId: number): Promise<CheckInAnalysis>
+    /** Accepts (changes the plan) or rejects (changes nothing) one R+7 proposal; the choice is saved. */
+    decide(releaseId: number, proposalId: string, decision: ProposalDecision): Promise<{ checkIn: CheckIn; release: ReleaseToday }>
+    /** Writes the R+28 retrospective, saves it on the release and closes the release. Needs internet. */
+    retrospect(releaseId: number): Promise<CheckInAnalysis>
   }
   /** Video export. The window renders frames; the main process owns FFmpeg and the file. */
   exports: {
@@ -380,6 +389,9 @@ export const channels = {
   exportPlanCalendar: 'reminders:export-calendar',
   listCheckIns: 'check-ins:list',
   saveCheckIn: 'check-ins:save',
+  proposeCheckInChanges: 'check-ins:propose',
+  decideProposal: 'check-ins:decide',
+  writeRetrospective: 'check-ins:retrospect',
   getMixSetup: 'mix-setup:get',
   saveMixSetup: 'mix-setup:save',
   pickReferenceTracks: 'mix-setup:pick-reference-tracks',

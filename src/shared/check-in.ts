@@ -1,3 +1,6 @@
+import type { DraftProblem } from './drafts'
+import type { Proposal } from './proposals'
+import { addDays, daysBetween, firstWorkingFriday } from './release-plan'
 import { GOALS, type ArtistProfile, type GoalId, type PastRelease, type PlatformId } from './profile'
 
 /**
@@ -234,8 +237,12 @@ export interface CheckIn {
   derived: DerivedNumbers
   /** Null for the release-day baseline, which only records follower counts. */
   comparison: Comparison | null
+  /** R+7 only: the changes the check-in analyst proposed, with the owner's choices. Empty until written. */
+  proposals: Proposal[]
+  /** R+7 only: when to release the next single if one is ready; null on other check-ins. */
+  nextSingle: NextSingle | null
   /** Written at R+28 by the check-in analyst; null until then. */
-  retrospective: string | null
+  retrospective: Retrospective | null
   /** ISO 8601 time of the last save. */
   savedAt: string
 }
@@ -422,4 +429,56 @@ function ratio(top:number | null | undefined, bottom: number | null | undefined)
 
 function isNumber(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value)
+}
+
+// ---------------------------------------------------------------- R+7 proposals, R+28 retrospective, next single
+
+/** A check-in after the analyst ran, with what went wrong if Claude couldn't be reached. */
+export interface CheckInAnalysis {
+  checkIn: CheckIn
+  problem: DraftProblem | null
+}
+
+export type ProposalDecision = 'accept' | 'reject'
+
+/** The R+28 retrospective the check-in analyst writes, which the next release plan reads. */
+export interface Retrospective {
+  worked: string[]
+  didnt: string[]
+  /** 2 or 3 things to try on the next release. */
+  tryNext: string[]
+}
+
+/** The retrospective as plain text, for prompts and copying. */
+export function retrospectiveText(r: Retrospective): string {
+  const list = (items: string[]) => items.map((i) => `- ${i}`).join('\n')
+  return `What worked:\n${list(r.worked)}\n\nWhat didn’t:\n${list(r.didnt)}\n\nTry next time:\n${list(r.tryNext)}`
+}
+
+/** The R+7 suggestion to pitch the next single now, for a Friday at least four weeks out. */
+export interface NextSingle {
+  /** YYYY-MM-DD: the first Friday at least 28 days after the R+7 check-in (or today, if later). */
+  releaseDay: string
+  message: string
+}
+
+/** Weeks between singles the plan suggests at least. */
+export const NEXT_SINGLE_WEEKS = 4
+
+/**
+ * The next-single suggestion made at R+7: pitch now, release on the first Friday at least four
+ * weeks out, which also leaves the 21 days the Spotify pitch needs.
+ */
+export function nextSingleSuggestion(releaseDay: string, today: string): NextSingle {
+  const from = [addDays(releaseDay, 7), today].sort()[1]!
+  const day = firstWorkingFriday(addDays(from, NEXT_SINGLE_WEEKS * 7 - 21))
+  const weeks = Math.floor(daysBetween(from, day) / 7)
+  return {
+    releaseDay: day,
+    message: `If another track is ready, start its release now and pitch it for Friday ${longDay(day)}, ${weeks} weeks out. The pitch slot is free again now this song is live, and four weeks between singles keeps Release Radar fed without tiring curators.`
+  }
+}
+
+function longDay(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' })
 }

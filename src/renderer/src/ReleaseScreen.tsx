@@ -58,6 +58,8 @@ type PlanTab = (typeof PLAN_TABS)[number]['id']
 const PlanContext = createContext<ReleasePlan | null>(null)
 /** The release whose plan is showing, for step parts that save to it (check-in forms, drafts). */
 const ReleaseIdContext = createContext<number | null>(null)
+/** Shows a plan changed from inside a step, such as an accepted R+7 proposal. */
+const PlanChangedContext = createContext<((next: ReleaseToday) => void) | null>(null)
 
 function dollars(amount: number): string {
   return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`
@@ -347,11 +349,13 @@ function ReleasePlanView({ releaseId }: { releaseId: number }) {
         ))}
       </div>
       <ReleaseIdContext.Provider value={releaseId}>
-        <PlanContext.Provider value={plan}>
-          {tab === 'today' && <Today view={view} today={data.today} onAct={act} />}
-          {tab === 'timeline' && <Timeline plan={plan} onAct={act} />}
-          {tab === 'board' && <Board plan={plan} today={data.today} onAct={act} />}
-        </PlanContext.Provider>
+        <PlanChangedContext.Provider value={show}>
+          <PlanContext.Provider value={plan}>
+            {tab === 'today' && <Today view={view} today={data.today} onAct={act} />}
+            {tab === 'timeline' && <Timeline plan={plan} onAct={act} />}
+            {tab === 'board' && <Board plan={plan} today={data.today} onAct={act} />}
+          </PlanContext.Provider>
+        </PlanChangedContext.Provider>
       </ReleaseIdContext.Provider>
     </section>
   )
@@ -373,6 +377,9 @@ function PlanSettings({ plan, onCadence }: { plan: ReleasePlan; onCadence: (cade
         {dollars(heldBack)} held back for a boost once something starts working. None of it goes on playlist placement
         or guaranteed streams.
       </p>
+      {plan.budget.boosts?.length ? (
+        <p>Spent from the held-back money: {plan.budget.boosts.map((b) => `${dollars(b.amount)} on ${b.on}`).join('; ')}.</p>
+      ) : null}
       <div className="release-start-row">
         {CADENCE_WINDOWS.map((w) => (
           <label key={w.id} className="field">
@@ -582,6 +589,7 @@ function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
     }
   }, [releaseId, s.stepId, s.status])
   const plan = useContext(PlanContext)
+  const planChanged = useContext(PlanChangedContext)
   const checkInKind = checkInKindOfStep(s.stepId)
   const budget = plan ? stepBudget(plan, s.stepId) : null
   const when = s.step.when
@@ -646,6 +654,7 @@ function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
               onSaved={() => {
                 if (s.status !== 'done') onAct(s, { kind: 'done' })
               }}
+              onPlanChanged={(next) => planChanged?.(next)}
             />
           </dd>
         </>

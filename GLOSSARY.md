@@ -131,3 +131,7 @@ _Avoid_: "drop" (a drop is a section).
 **Draft**: text the Release Assistant writes for the owner to post or send themselves, such as a caption, a pitch, or an email. The suite never posts or sends a draft on its own.
 
 **Check-in**: a point after release day (7 and 28 days) where the owner types in a few numbers and the release plan adapts.
+
+**Proposal**: a change to the rest of a release plan suggested at the R+7 check-in (add a step, move a step, change the posting cadence, or spend held-back budget). The owner accepts or rejects each one; only accepted ones change the plan.
+
+**Retrospective**: what worked, what didn't and 2 or 3 things to try, written at the R+28 check-in. It closes the release, and the next release's coaching and drafts read it.

@@ -1,4 +1,5 @@
 import type { TrackAnalysis } from '../../shared/analysis'
+import type { Retrospective } from '../../shared/check-in'
 import {
   checkDraft,
   DRAFT_SPECS,
@@ -50,6 +51,8 @@ export interface DraftStoreDeps {
   /** The shared track analysis, when there is one. */
   analysis?: (trackId: number) => TrackAnalysis | null
   now?: () => Date
+  /** The latest retrospective from a release before this one, which coaching and drafts read. */
+  retrospective?: (releaseId: number) => { trackTitle: string; retrospective: Retrospective } | null
   /** Sees every raw Claude reply (ELYNT_RECORD_CLAUDE_DIR). */
   onReply?: (kind: DraftKind | 'coaching', reply: unknown) => void
 }
@@ -69,7 +72,7 @@ interface DraftRow {
 
 export function createDraftStore(
   db: SuiteDatabase,
-  { claude, releases, profile, analysis = () => null, now = () => new Date(), onReply }: DraftStoreDeps
+  { claude, releases, profile, analysis = () => null, retrospective = () => null, now = () => new Date(), onReply }: DraftStoreDeps
 ): DraftStore {
   const readKind = db.prepare('SELECT * FROM drafts WHERE release_id = ? AND kind = ? ORDER BY option_index, id')
   const readKindOnStep = db.prepare(
@@ -110,7 +113,8 @@ export function createDraftStore(
       subgenre: release.overrides.subgenre,
       releaseDay: release.releaseDay,
       step: planStep.step,
-      trackDescription: description?.text ?? null
+      trackDescription: description?.text ?? null,
+      lastRetrospective: retrospective(releaseId)
     }
   }
 

@@ -459,6 +459,15 @@ export const migrations: Migration[] = [
     `
   },
   {
+    version: 24,
+    name: 'release budget boosts',
+    // R+7 proposals (R9): held-back budget the owner agreed to spend, as a JSON list of
+    // { amount, on }. Proposals and the retrospective live on check_ins (migration 20).
+    sql: `
+      ALTER TABLE releases ADD COLUMN budget_boosts TEXT NOT NULL DEFAULT '[]';
+    `
+  },
+  {
     version: 25,
     name: 'taste profile and series',
     // Memory across tracks (V19). The taste profile's learned lines are worked out from

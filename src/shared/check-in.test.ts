@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CHECK_IN_KINDS, compareWithPast, deriveNumbers, fieldsFor, type PastNumbers } from './check-in'
+import { CHECK_IN_KINDS, compareWithPast, deriveNumbers, fieldsFor, nextSingleSuggestion, type PastNumbers } from './check-in'
 
 describe('derived numbers', () => {
   it('works out save rate, streams per listener and follower gain against the release-day baseline', () => {
@@ -132,5 +132,17 @@ describe('comparison with past releases and goal', () => {
       ['saveRate', true],
       ['spotifyStreams', false]
     ])
+  })
+})
+
+describe('nextSingleSuggestion', () => {
+  it.each([
+    ['on R+7', '2027-01-22', '2027-02-19'],
+    ['before R+7, counted from R+7', '2027-01-20', '2027-02-19'],
+    ['a few days late, from today', '2027-01-25', '2027-02-26']
+  ])('suggests the first Friday at least four weeks out, %s', (_name, today, expected) => {
+    const s = nextSingleSuggestion('2027-01-15', today)
+    expect(s.releaseDay).toBe(expected)
+    expect(s.message).toContain('weeks out')
   })
 })

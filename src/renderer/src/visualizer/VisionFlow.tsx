@@ -149,7 +149,7 @@ export function VisionFlow({
                 {touring === i ? 'Playing its drop…' : 'Play its drop'}
               </button>
               <button className="ghost" disabled={usingIndex === i} onClick={() => onUse(i)}>
-                {usingIndex === i ? 'In the editor' : 'Edit this one'}
+                {usingIndex === i ? 'Picked' : 'Pick this one'}
               </button>
             </div>
           </li>

@@ -304,6 +304,14 @@ h2 { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: v
 .vision-concept { margin: 0; }
 .vision-palette { display: flex; gap: 4px; }
 .vision-swatch { width: 28px; height: 18px; border-radius: 3px; border: 1px solid var(--line); }
+.vision-chosen { margin-bottom: 20px; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; display: flex; flex-direction: column; gap: 14px; }
+.vision-chosen h2 { margin: 0; }
+.vision-remix, .vision-borrow, .vision-overrides { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.vision-remix .vision-brief { flex: 1; }
+.vision-donor { display: inline-flex; gap: 6px; align-items: center; }
+.vision-motifs { display: flex; gap: 10px; border: 0; padding: 0; margin: 0; }
+.vision-overrides label { display: flex; flex-direction: column; gap: 4px; }
+.vision-overrides input[type='color'] { width: 32px; height: 24px; padding: 0; border: 1px solid var(--line); }
 .vision-detail { margin: 0; color: var(--muted); font-size: 13px; }
 .vision-detail strong { color: var(--text); font-weight: 600; margin-right: 4px; }
 .subject-options { display: flex; flex-direction: column; gap: 6px; flex-basis: 100%; }

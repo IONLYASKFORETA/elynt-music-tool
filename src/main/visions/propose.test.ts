@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import type { Section, TrackAnalysis } from '../../shared/analysis'
 import { tapQuestions } from '../../shared/tap-questions'
 import { ClaudeError, createFakeClaudeClient, type ClaudeJsonRequest } from '../claude'
-import { proposeVisions, VISION_ATTEMPTS, type VisionAsk } from './propose'
+import type { VisionPlan } from '../../shared/vision-plan'
+import { proposeVisions, remixVision, VISION_ATTEMPTS, type VisionAsk } from './propose'
 
 /** Claude replies recorded for a five-section track: intro, build, drop, breakdown, outro. */
 const recorded = (name: string): unknown => JSON.parse(readFileSync(join(import.meta.dirname, 'recorded', name), 'utf8'))
@@ -140,5 +141,48 @@ describe('what Claude is told', () => {
     expect(system).toContain('house style')
     expect(system).toContain('Light Pillar')
     expect(system).toContain('count (1 to 7')
+  })
+})
+
+describe('remixing a vision by a note', () => {
+  const picked = () => (recorded('three-visions.json') as { visions: VisionPlan[] }).visions[0]!
+
+  it('returns a fresh checked vision from Claude', async () => {
+    const claude = createFakeClaudeClient(recorded('remix-note.json') as object)
+    const { vision, attempts } = await remixVision({ claude }, { ...ask(), plan: picked(), note: 'colder, more chrome' })
+
+    expect(attempts).toBe(1)
+    expect(vision.name).toBe('Cold Seraph')
+    expect(vision.palette).toEqual(['#02040a', '#dfe8ff', '#7fd6ff', '#9aa4b8'])
+    expect(vision.sections.map((s) => s.section)).toEqual([0, 1, 2, 3, 4])
+  })
+
+  it('tells Claude the vision being remixed and the note, against the one-vision schema', async () => {
+    const claude = createFakeClaudeClient(recorded('remix-note.json') as object)
+    await remixVision({ claude }, { ...ask(), plan: picked(), note: 'colder, more chrome' })
+    const request = claude.calls[0] as ClaudeJsonRequest
+
+    expect(request).toMatchObject({ tool: 'visualizer', tier: 'strongest', trackId: 7 })
+    expect(Object.keys((request.schema as { properties: object }).properties)).toEqual(['vision'])
+    const text = userText(request)
+    expect(text).toContain('colder, more chrome')
+    expect(text).toContain('Chrome Seraph')
+    expect(text).toContain('2: drop, 1:00 to 1:30')
+  })
+
+  it('asks again, saying what was wrong, when the remix leaves a section out', async () => {
+    const short = recorded('remix-note.json') as { vision: VisionPlan }
+    short.vision.sections.pop()
+    const claude = createFakeClaudeClient(short, recorded('remix-note.json') as object)
+    const { attempts } = await remixVision({ claude }, { ...ask(), plan: picked(), note: 'colder' })
+
+    expect(attempts).toBe(2)
+    expect(userText(claude.calls[1] as ClaudeJsonRequest, 2)).toContain('plan each of the 5 sections once')
+  })
+
+  it('refuses a blank note without calling Claude', async () => {
+    const claude = createFakeClaudeClient(recorded('remix-note.json') as object)
+    await expect(remixVision({ claude }, { ...ask(), plan: picked(), note: '  ' })).rejects.toThrow(/note/)
+    expect(claude.calls).toHaveLength(0)
   })
 })

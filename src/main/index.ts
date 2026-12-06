@@ -53,7 +53,8 @@ import { askVisionNote } from './visualizer/vision-note'
 import type { VisionNoteRequest } from '../shared/vision-note'
 import { createVisionFlow } from './visions/flow'
 import { createVisionStore } from './visions/store'
-import type { VisionFlowRequest, WorkingVision } from '../shared/visions'
+import type { VisionChoice } from '../shared/vision-choices'
+import type { VisionFlowRequest, VisionRemixRequest, WorkingVision } from '../shared/visions'
 import { loadSafeZones } from './safe-zones'
 
 const MIXDOWN_EXTENSIONS = ['wav', 'aif', 'aiff', 'flac', 'mp3']
@@ -485,6 +486,17 @@ function start(): void {
     return visionStore.saveWorking(trackId, vision, from)
   })
   ipcMain.handle(channels.visionTrackCost, (_event, trackId: number) => usage.totalCostUsd({ tool: 'visualizer', trackId }))
+  // Pick, remix and overrides (V11). Every choice is kept for the taste profile (V19).
+  ipcMain.handle(channels.remixVision, async (_event, request: VisionRemixRequest) => {
+    const result = await visionFlow.remix(request)
+    console.log(`Remix for track ${request.trackId}; Visualizer total for the track $${result.trackCostUsd.toFixed(3)}.`)
+    return result
+  })
+  ipcMain.handle(channels.recordVisionChoice, (_event, trackId: number, choice: VisionChoice) => {
+    if (!tracks.get(trackId)) throw new Error(`No track with id ${trackId}.`)
+    return visionStore.recordChoice(trackId, choice)
+  })
+  ipcMain.handle(channels.listVisionChoices, (_event, trackId?: number) => visionStore.choices(trackId))
 
   ipcMain.handle(channels.testAnthropicKey, async () => {
     try {

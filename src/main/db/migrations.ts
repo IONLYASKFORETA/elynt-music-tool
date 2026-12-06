@@ -317,6 +317,22 @@ export const migrations: Migration[] = [
     `
   },
   {
+    version: 17,
+    name: 'vision-choices',
+    // Pick, remix and overrides (V11): every pick, remix and light override Aden makes, as a
+    // VisionChoice JSON value, kept for the taste profile (V19) to learn from. Undo doesn't remove one.
+    sql: `
+      CREATE TABLE vision_choices (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        track_id   INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        kind       TEXT NOT NULL,
+        choice     TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX vision_choices_track ON vision_choices (track_id);
+    `
+  },
+  {
     version: 18,
     name: 'export queue',
     // The export queue (V17): videos waiting to render, oldest first, one at a time. Any tool can

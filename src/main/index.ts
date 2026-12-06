@@ -15,6 +15,7 @@ import { stat } from 'node:fs/promises'
 import { decodeFrame, probeExport, resolveFfmpegPath } from './export/ffmpeg'
 import { channels } from '../shared/api'
 import type { TrackAnalysis, TrackAnalysisState } from '../shared/analysis'
+import type { AbSide } from '../shared/ab-player'
 import { createAnalysisQueue, createTrackAnalysisStore } from './analysis'
 import { createBackups } from './backup'
 import { openSuiteDatabase } from './db/database'
@@ -63,6 +64,7 @@ import type { VisionChoice } from '../shared/vision-choices'
 import type { VisionFlowRequest, VisionRemixRequest, WorkingVision } from '../shared/visions'
 import { loadSafeZones } from './safe-zones'
 import { createMixAnalyzer } from './mix-analysis'
+import { createMixPlayer } from './mix-player'
 
 const MIXDOWN_EXTENSIONS = ['wav', 'aif', 'aiff', 'flac', 'mp3']
 /**
@@ -270,6 +272,19 @@ function start(): void {
   })
   ipcMain.handle(channels.analyzeMix, (_event, trackId: number) => mixAnalyzer.run(trackId))
   ipcMain.handle(channels.latestMixRun, (_event, trackId: number) => mixAnalyzer.latest(trackId))
+  // The A/B player (M11): plays only the newest mixdown and the setup's references, matched by the latest Analyze.
+  const mixPlayer = createMixPlayer({
+    db,
+    openProject: (trackId) => mixProjects.open(trackId),
+    setupOf: (trackId) => mixSetup.get(trackId),
+    sectionsOf: (trackId) => analysisStore.get(trackId)?.analysis?.sections ?? null,
+    latestRun: (trackId) => mixAnalyzer.latest(trackId)
+  })
+  ipcMain.handle(channels.mixPlayerSources, (_event, trackId: number) => mixPlayer.sources(trackId))
+  ipcMain.handle(channels.readMixPlayerSide, (_event, trackId: number, side: AbSide) => mixPlayer.read(trackId, side))
+  ipcMain.handle(channels.markReferenceDrop, (_event, trackId: number, index: number, start: number | null) =>
+    mixPlayer.markDrop(trackId, index, start)
+  )
   ipcMain.handle(channels.probeTrack, (_event, trackId: number) => {
     const track = tracks.get(trackId)
     if (!track) throw new Error(`No track with id ${trackId}`)

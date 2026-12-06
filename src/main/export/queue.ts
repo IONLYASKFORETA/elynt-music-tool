@@ -32,6 +32,8 @@ export interface ExportQueueOptions {
   db: SuiteDatabase
   tracks: TrackLibrary
   analysisFor(trackId: number): TrackAnalysis | null
+  /** Renders use the track's existing vision, so one must be saved first. */
+  hasVision(trackId: number): boolean
   /** Read on every add, so an owner's edited presets apply without a restart. */
   presets(): ExportPresets
   /** Videos go in a folder per track under here. */
@@ -57,7 +59,7 @@ interface Row {
   updated_at: string
 }
 
-export function createExportQueue({ db, tracks, analysisFor, presets, outputDir, onChange, now = () => new Date() }: ExportQueueOptions): ExportQueue {
+export function createExportQueue({ db, tracks, analysisFor, hasVision, presets, outputDir, onChange, now = () => new Date() }: ExportQueueOptions): ExportQueue {
   const stamp = () => now().toISOString()
   const insert = db.prepare(
     `INSERT INTO export_queue (batch, track_id, requested_by, preset, spec, plan, status, queued_at, updated_at)
@@ -90,6 +92,9 @@ export function createExportQueue({ db, tracks, analysisFor, presets, outputDir,
       if (!Array.isArray(request.renders) || request.renders.length === 0) throw new Error('An export request needs at least one render.')
       const analysis = analysisFor(track.id)
       if (!analysis) throw new Error(`"${track.title}" needs its track analysis before it can be exported.`)
+      if (!hasVision(track.id)) {
+        throw new Error(`"${track.title}" needs a vision before clips can be rendered: open it in the Visualizer and pick or build one first.`)
+      }
       const current = presets()
       const planned = request.renders.map((spec) => {
         if (!isExportPresetId(spec.preset)) throw new Error(`Unknown export preset: ${String(spec.preset)}.`)

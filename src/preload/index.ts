@@ -3,6 +3,7 @@ import { channels, type ElyntApi } from '../shared/api'
 import type { TrackAnalysisState } from '../shared/analysis'
 import type { HelperStatus } from '../shared/helper'
 import type { MixProjectChangeEvent } from '../shared/mix-project'
+import type { QueuedExport } from '../shared/export-queue'
 import type { SplitJob } from '../shared/stems'
 import type { SubjectJob } from '../shared/subject-images'
 
@@ -68,6 +69,24 @@ const api: ElyntApi = {
     finish: (jobId) => ipcRenderer.invoke(channels.finishExport, jobId),
     cancel: (jobId) => ipcRenderer.invoke(channels.cancelExport, jobId),
     reveal: (path) => ipcRenderer.invoke(channels.revealExport, path)
+  },
+  exportQueue: {
+    presets: () => ipcRenderer.invoke(channels.exportPresets),
+    add: (request) => ipcRenderer.invoke(channels.addToExportQueue, request),
+    list: (filter) => ipcRenderer.invoke(channels.listExportQueue, filter),
+    files: (trackId) => ipcRenderer.invoke(channels.exportQueueFiles, trackId),
+    cancel: (id) => ipcRenderer.invoke(channels.cancelQueuedExport, id),
+    retry: (id) => ipcRenderer.invoke(channels.retryQueuedExport, id),
+    claimNext: () => ipcRenderer.invoke(channels.claimQueuedExport),
+    progress: (id, framesDone) => ipcRenderer.invoke(channels.queuedExportProgress, id, framesDone),
+    complete: (id) => ipcRenderer.invoke(channels.completeQueuedExport, id),
+    fail: (id, message) => ipcRenderer.invoke(channels.failQueuedExport, id, message),
+    reveal: (id) => ipcRenderer.invoke(channels.revealQueuedExport, id),
+    onChange: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, item: QueuedExport) => listener(item)
+      ipcRenderer.on(channels.exportQueueChanged, handler)
+      return () => ipcRenderer.off(channels.exportQueueChanged, handler)
+    }
   },
   visualizer: {
     safeZones: () => ipcRenderer.invoke(channels.safeZones),

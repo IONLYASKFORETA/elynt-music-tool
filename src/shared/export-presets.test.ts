@@ -37,6 +37,8 @@ function analysis(overrides: Partial<TrackAnalysis> = {}): TrackAnalysis {
     ],
     energy: { hz: 1, values: [] },
     mood: { label: 'dark', arousal: 0, valence: 0, key: null, keyConfidence: 0, source: 'heuristic' },
+    notes: [],
+    seconds: 0,
     ...overrides
   }
 }

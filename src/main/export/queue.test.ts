@@ -14,6 +14,7 @@ let db: SuiteDatabase
 let tracks: TrackLibrary
 let analyses: Map<number, TrackAnalysis>
 let changes: QueuedExport[]
+let noVision: Set<number>
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'elynt-queue-'))
@@ -21,6 +22,7 @@ beforeEach(() => {
   tracks = createTrackLibrary(db)
   analyses = new Map()
   changes = []
+  noVision = new Set()
 })
 afterEach(() => {
   db.close()
@@ -42,7 +44,9 @@ function analysis(): TrackAnalysis {
     constantTempo: true,
     sections: [section('intro', 0, 30), section('build', 30, 60), section('drop', 60, 120), section('outro', 120, 180)],
     energy: { hz: 1, values: [] },
-    mood: { label: 'dark', arousal: 0, valence: 0, key: null, keyConfidence: 0, source: 'heuristic' }
+    mood: { label: 'dark', arousal: 0, valence: 0, key: null, keyConfidence: 0, source: 'heuristic' },
+    notes: [],
+    seconds: 0
   }
 }
 
@@ -51,6 +55,7 @@ function queue(overrides: Partial<ExportQueueOptions> = {}) {
     db,
     tracks,
     analysisFor: (id) => analyses.get(id) ?? null,
+    hasVision: (id) => !noVision.has(id),
     presets: () => DEFAULT_EXPORT_PRESETS,
     outputDir: join(dir, 'Videos'),
     onChange: (item) => changes.push(item),
@@ -112,6 +117,14 @@ describe('the export queue', () => {
       q.add({ trackId: track.id, requestedBy: 'visualizer', renders: [{ preset: 'youtube', length: 'full', variant: 'clean' }] })
     ).toThrow(/analysis/)
     expect(() => q.add({ trackId: track.id, requestedBy: 'visualizer', renders: [] })).toThrow(/at least one/)
+  })
+
+  it("renders in the track's existing vision, so a track with none is refused with what to do first", () => {
+    const track = analysedTrack()
+    noVision.add(track.id)
+    expect(() =>
+      queue().add({ trackId: track.id, requestedBy: 'release-assistant', renders: [{ preset: 'vertical', length: 15, variant: 'clean' }] })
+    ).toThrow(/needs a vision.*Visualizer/)
   })
 
   it('hands renders out oldest first, one at a time, each with its own file', () => {

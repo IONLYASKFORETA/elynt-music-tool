@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { CheckedFine, Finding, MeasuredValue, MixRun } from '../../shared/mix-analysis'
 import type { MixProject } from '../../shared/mix-project'
+import { findingsInSpace } from '../../shared/space-map'
+import { SpaceMapGrid } from './SpaceMapGrid'
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e)
@@ -28,9 +30,11 @@ export function MixAnalyzePanel({ project }: { project: MixProject }) {
   const [run, setRun] = useState<MixRun | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [space, setSpace] = useState<string | null>(null)
 
   useEffect(() => {
     setRun(null)
+    setSpace(null)
     void window.elynt.mixAnalysis.latest(project.trackId).then(setRun, () => {})
   }, [project.trackId])
 
@@ -39,6 +43,7 @@ export function MixAnalyzePanel({ project }: { project: MixProject }) {
     setError(null)
     try {
       setRun(await window.elynt.mixAnalysis.run(project.trackId))
+      setSpace(null)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -47,6 +52,7 @@ export function MixAnalyzePanel({ project }: { project: MixProject }) {
   }
 
   const result = run?.result
+  const shown = result ? findingsInSpace(result.findings, space) : []
   return (
     <section className="live-set mix-project mix-analyze">
       <div className="live-set-head">
@@ -63,12 +69,27 @@ export function MixAnalyzePanel({ project }: { project: MixProject }) {
             {result.mixdown.file} · {new Date(run.ranAt).toLocaleString()} · measured in {result.seconds.toFixed(1)} s ·{' '}
             {number(result.mixdown.integratedLufs)} LUFS, peaks {number(result.mixdown.truePeakDbtp)} dBTP
           </p>
-          <h3>Findings</h3>
-          {result.findings.length === 0 ? (
-            <p className="hint">Nothing to fix from the checks so far.</p>
+          {result.spaceMap ? (
+            <>
+              <h3>Space map</h3>
+              <SpaceMapGrid map={result.spaceMap} findings={result.findings} picked={space} onPick={setSpace} />
+            </>
+          ) : (
+            <p className="hint">This run is from before the space map. Analyze again to see it.</p>
+          )}
+          <h3>
+            Findings{space && <> in {space.replace(/-(mid|side)$/, ' $1')}</>}
+            {space && (
+              <button type="button" className="link" onClick={() => setSpace(null)}>
+                Show all
+              </button>
+            )}
+          </h3>
+          {shown.length === 0 ? (
+            <p className="hint">{space ? 'No findings in this space yet.' : 'Nothing to fix from the checks so far.'}</p>
           ) : (
             <ul className="findings">
-              {result.findings.map((f) => (
+              {shown.map((f) => (
                 <FindingItem key={f.id} finding={f} />
               ))}
             </ul>

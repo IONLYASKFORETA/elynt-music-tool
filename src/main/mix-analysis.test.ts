@@ -142,3 +142,34 @@ describe('the Mix & Master analyzer: one Analyze, saved per track', () => {
     await expect(analyzer({ project: { ...project(), mixdowns: [] } }).run(trackId)).rejects.toThrow(/mixdown/i)
   })
 })
+
+describe('the space map (M5): what Analyze sends for it', () => {
+  const bounces = 'D:\\SUPERFLY Project\\Elynt Bounces'
+  const stem = (file: string, liveTrack: string | null) => ({ path: `${bounces}\\${file}`, file, savedAt: '2026-11-01T11:00:00.000Z', liveTrack })
+  const track = (name: string, kind: 'audio' | 'midi' | 'group') => ({ name, kind }) as LiveSet['tracks'][number]
+
+  it('sends every stem with its Live track, leaving out group tracks (their bounce holds their Live tracks again)', async () => {
+    const calls: MixAnalyzeParams[] = []
+    const withStems: MixProject = {
+      ...project(),
+      liveSet: {
+        ...project().liveSet!,
+        read: { path: liveSetPath, tracks: [track('Kick', 'audio'), track('Low End', 'group'), track('Bass', 'midi')], returns: [] } as unknown as LiveSet
+      },
+      stems: [stem('SUPERFLY Kick.wav', 'Kick'), stem('SUPERFLY Low End.wav', 'Low End'), stem('SUPERFLY Bass.wav', 'Bass'), stem('Mystery.wav', null)]
+    }
+    await analyzer({ calls, project: withStems }).run(trackId)
+    expect(calls[0]!.stems).toEqual([
+      { file: 'SUPERFLY Kick.wav', liveTrack: 'Kick' },
+      { file: 'SUPERFLY Bass.wav', liveTrack: 'Bass' },
+      { file: 'Mystery.wav', liveTrack: null }
+    ])
+  })
+
+  it('sends the side-vs-mid targets the space map falls back on without references', async () => {
+    const calls: MixAnalyzeParams[] = []
+    await analyzer({ calls }).run(trackId)
+    expect(calls[0]!.targets.sideMinusMidDb.sub.max).toBe(-20)
+    expect(calls[0]!.targets.sideMinusMidDb.presence).toEqual({ min: -24, max: -4 })
+  })
+})

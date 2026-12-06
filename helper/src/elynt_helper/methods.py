@@ -176,8 +176,15 @@ def mix_analyze(params: dict[str, Any], progress: Progress) -> dict[str, Any]:
         raise HelperError("bad_request", "references must be a list of paths")
     if not isinstance(targets, dict) or (sections is not None and not isinstance(sections, list)):
         raise HelperError("bad_request", "targets must be an object and sections a list")
+    stems = params.get("stems") or []
+    if not isinstance(stems, list) or not all(
+        isinstance(s, dict) and isinstance(s.get("file"), str) and s["file"] and isinstance(s.get("liveTrack"), (str, type(None)))
+        for s in stems
+    ):
+        raise HelperError("bad_request", "stems must be a list of {file, liveTrack}")
+    stems = [{**s, "path": os.path.join(folder, s["file"])} for s in stems]
     mixdown_path = os.path.join(folder, mixdown)
-    for path in [live_set_path, mixdown_path, *references]:
+    for path in [live_set_path, mixdown_path, *references, *(s["path"] for s in stems)]:
         if not os.path.isfile(path):
             raise HelperError("file_not_found", f"no file at {path}")
 
@@ -190,7 +197,7 @@ def mix_analyze(params: dict[str, Any], progress: Progress) -> dict[str, Any]:
         raise HelperError("unreadable_live_set", str(e)) from e
     try:
         return analyze_mix(
-            live_set, mixdown_path, references, targets, sections, bool(params.get("crossCheck")), progress
+            live_set, mixdown_path, references, targets, sections, bool(params.get("crossCheck")), progress, stems
         )
     except AudioReadError as e:
         raise HelperError("unreadable_audio", str(e)) from e

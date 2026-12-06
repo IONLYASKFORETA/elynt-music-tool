@@ -139,6 +139,11 @@ const api: ElyntApi = {
     run: (trackId) => ipcRenderer.invoke(channels.analyzeMix, trackId),
     latest: (trackId) => ipcRenderer.invoke(channels.latestMixRun, trackId)
   },
+  mixPlayer: {
+    sources: (trackId) => ipcRenderer.invoke(channels.mixPlayerSources, trackId),
+    read: (trackId, side) => ipcRenderer.invoke(channels.readMixPlayerSide, trackId, side),
+    markDrop: (trackId, referenceIndex, start) => ipcRenderer.invoke(channels.markReferenceDrop, trackId, referenceIndex, start)
+  },
   mixProject: {
     open: (trackId) => ipcRenderer.invoke(channels.openMixProject, trackId),
     pickFolder: (trackId) => ipcRenderer.invoke(channels.pickMixProjectFolder, trackId),

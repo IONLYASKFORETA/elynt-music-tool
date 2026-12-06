@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkVisionsReply, LAYER_CATALOG, visionsSchema, type VisionPlan } from './vision-plan'
+import { checkVisionReply, checkVisionsReply, LAYER_CATALOG, visionSchema, visionsSchema, type VisionPlan } from './vision-plan'
 
 /** A plan for a three-section track that the checker should accept as is. */
 function plan(name: string): VisionPlan {
@@ -141,5 +141,29 @@ describe('the visions schema', () => {
     }
     walk(visionsSchema(), '$')
     expect(open).toEqual([])
+  })
+})
+
+describe('checking a single remixed vision', () => {
+  it('accepts one valid vision as it is', () => {
+    expect(checkVisionReply({ vision: plan('A') }, 3)).toEqual({ ok: true, vision: plan('A') })
+  })
+
+  it('rejects one that leaves a section out, without numbering it among three', () => {
+    const bad = plan('A')
+    bad.sections.pop()
+    const result = checkVisionReply({ vision: bad }, 3)
+    expect(!result.ok && result.problems).toEqual(['The vision: plan each of the 3 sections once, by index 0 to 2.'])
+  })
+
+  it('rejects a reply with no vision in it', () => {
+    expect(checkVisionReply({ visions: [plan('A')] }, 3)).toEqual({ ok: false, problems: ['The reply must be an object with a "vision" in it.'] })
+  })
+
+  it('constrains the reply to one vision with the same shape as each of the three', () => {
+    const one = visionSchema() as any
+    const three = visionsSchema() as any
+    expect(one.properties.vision).toEqual(three.properties.visions.items)
+    expect(one.required).toEqual(['vision'])
   })
 })

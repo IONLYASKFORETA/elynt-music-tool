@@ -8,6 +8,10 @@ import type { BenchConfig, BenchReport } from '../shared/bench'
 import { EXPORT_FORMATS, isExportFormatId, type ExportRequest } from '../shared/export'
 import { benchPassed, formatBenchReport, lumaPsnr, parseBenchArgs } from './export/bench'
 import { createVideoExports } from './export/exports'
+import { loadExportPresets } from './export/presets'
+import { createExportQueue } from './export/queue'
+import type { ExportQueueRequest } from '../shared/export-queue'
+import { stat } from 'node:fs/promises'
 import { decodeFrame, probeExport, resolveFfmpegPath } from './export/ffmpeg'
 import { channels } from '../shared/api'
 import type { TrackAnalysis, TrackAnalysisState } from '../shared/analysis'
@@ -22,6 +26,13 @@ import { createMediaShelf } from './media-shelf'
 import { createMixSetupStore } from './mix-setup'
 import { createProfileStore } from './profile'
 import { createReleaseStore } from './releases'
+import { createDraftStore } from './drafts/store'
+import { releaseCosts } from './release-costs'
+import { DRAFT_KINDS, type DraftKind } from '../shared/playbook'
+import { createCheckInStore } from './check-ins'
+import { createReminderService } from './reminders'
+import { createAppTray } from './tray'
+import type { CheckInKind } from '../shared/check-in'
 import type { PresetLevel } from '../shared/vision-history'
 import { createPresetStore, createVisionHistoryStore } from './vision-history'
 import { isKeyName } from '../shared/keys'
@@ -33,6 +44,7 @@ import { CLIP_EXTENSIONS, IMAGE_EXTENSIONS } from '../shared/media'
 import { REFERENCE_EXTENSIONS, type MixSetup } from '../shared/mix-setup'
 import type { ArtistProfile } from '../shared/profile'
 import type { StartRelease } from '../shared/release'
+import type { Cadence } from '../shared/release-plan'
 import { parseStepAction, type StepAction } from '../shared/release-plan-actions'
 import { createTrackStems, type StemSplitter } from './stems'
 import { createSubjectImages, type SubjectGenerator } from './subject-images'
@@ -42,7 +54,8 @@ import { askVisionNote } from './visualizer/vision-note'
 import type { VisionNoteRequest } from '../shared/vision-note'
 import { createVisionFlow } from './visions/flow'
 import { createVisionStore } from './visions/store'
-import type { VisionFlowRequest, WorkingVision } from '../shared/visions'
+import type { VisionChoice } from '../shared/vision-choices'
+import type { VisionFlowRequest, VisionRemixRequest, WorkingVision } from '../shared/visions'
 import { loadSafeZones } from './safe-zones'
 import { createMixAnalyzer } from './mix-analysis'
 
@@ -110,6 +123,19 @@ function start(): void {
   const profile = createProfileStore(db)
   const mixSetup = createMixSetupStore(db, tracks)
   const releases = createReleaseStore(db, { tracks, profile })
+  const checkIns = createCheckInStore(db, { profile })
+  // Reminders (R10): the app lives in the tray, so they arrive with the window closed.
+  // The benchmark run skips the tray so it can quit on its own.
+  let mainWindow: BrowserWindow | null = null
+  const openWindow = (): BrowserWindow => {
+    mainWindow = createWindow()
+    mainWindow.on('closed', () => {
+      mainWindow = null
+    })
+    return mainWindow
+  }
+  const tray = bench ? null : createAppTray({ window: () => mainWindow, createWindow: openWindow })
+  const reminders = createReminderService(db, { releases, profile, notify: (r) => tray?.notify(r) })
   // Keys stay in the Windows credential vault (ADR 0001). Every Claude and Gemini call is costed in api_usage.
   const keys = createApiKeys(createCredentialVault())
   const usage = createUsageLog(db)
@@ -360,6 +386,46 @@ function start(): void {
     limitSeconds: bench.limitSeconds,
     outDir: mkdtempSync(join(tmpdir(), 'elynt-bench-videos-'))
   }
+  // The export queue (V17). Presets are read fresh, so an edited export-presets.json applies at once.
+  const exportPresets = () => loadExportPresets(join(app.getPath('userData'), 'export-presets.json'))
+  const exportQueue = createExportQueue({
+    db,
+    tracks,
+    analysisFor: (trackId) => analysisStore.get(trackId)?.analysis ?? null,
+    hasVision: (trackId) => visionStore.getWorking(trackId) !== null,
+    presets: exportPresets,
+    outputDir: join(app.getPath('videos'), 'Elynt'),
+    onChange: (item) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channels.exportQueueChanged, item)
+    }
+  })
+  const queuedOutput = (id: number) => {
+    const item = exportQueue.list().find((i) => i.id === id)
+    if (!item?.outputPath) throw new Error(`Export ${id} has no file.`)
+    return item.outputPath
+  }
+  ipcMain.handle(channels.exportPresets, () => exportPresets())
+  ipcMain.handle(channels.addToExportQueue, (_event, request: ExportQueueRequest) => exportQueue.add(request))
+  ipcMain.handle(channels.listExportQueue, (_event, filter?: { trackId?: number; batch?: string }) => exportQueue.list(filter ?? {}))
+  ipcMain.handle(channels.exportQueueFiles, (_event, trackId: number) => exportQueue.files(trackId))
+  ipcMain.handle(channels.cancelQueuedExport, (_event, id: number) => exportQueue.cancel(id))
+  ipcMain.handle(channels.retryQueuedExport, (_event, id: number) => exportQueue.retry(id))
+  ipcMain.handle(channels.claimQueuedExport, () => {
+    const item = exportQueue.claimNext()
+    if (item?.outputPath) mkdirSync(dirname(item.outputPath), { recursive: true })
+    return item
+  })
+  ipcMain.handle(channels.queuedExportProgress, (_event, id: number, framesDone: number) => exportQueue.progress(id, framesDone))
+  ipcMain.handle(channels.completeQueuedExport, async (_event, id: number) => {
+    const outputPath = queuedOutput(id)
+    exportQueue.complete(id, { outputPath, bytes: (await stat(outputPath)).size })
+  })
+  ipcMain.handle(channels.failQueuedExport, (_event, id: number, message: string) => exportQueue.fail(id, String(message)))
+  // Only a finished video the queue made, never an arbitrary path from the UI.
+  ipcMain.handle(channels.revealQueuedExport, (_event, id: number) => {
+    const item = exportQueue.list().find((i) => i.id === id)
+    if (item?.status === 'done' && item.outputPath) shell.showItemInFolder(item.outputPath)
+  })
   ipcMain.handle(channels.safeZones, () => loadSafeZones(join(app.getPath('userData'), 'safe-zones.json')))
   ipcMain.handle(channels.benchConfig, () => benchConfig)
   ipcMain.handle(channels.benchCheckFile, async (_event, path: string, frame: number, renders: Uint8Array[], width: number, height: number) => {
@@ -435,6 +501,17 @@ function start(): void {
     return visionStore.saveWorking(trackId, vision, from)
   })
   ipcMain.handle(channels.visionTrackCost, (_event, trackId: number) => usage.totalCostUsd({ tool: 'visualizer', trackId }))
+  // Pick, remix and overrides (V11). Every choice is kept for the taste profile (V19).
+  ipcMain.handle(channels.remixVision, async (_event, request: VisionRemixRequest) => {
+    const result = await visionFlow.remix(request)
+    console.log(`Remix for track ${request.trackId}; Visualizer total for the track $${result.trackCostUsd.toFixed(3)}.`)
+    return result
+  })
+  ipcMain.handle(channels.recordVisionChoice, (_event, trackId: number, choice: VisionChoice) => {
+    if (!tracks.get(trackId)) throw new Error(`No track with id ${trackId}.`)
+    return visionStore.recordChoice(trackId, choice)
+  })
+  ipcMain.handle(channels.listVisionChoices, (_event, trackId?: number) => visionStore.choices(trackId))
 
   ipcMain.handle(channels.testAnthropicKey, async () => {
     try {
@@ -544,15 +621,63 @@ function start(): void {
   ipcMain.handle(channels.listReleases, () => releases.list())
   ipcMain.handle(channels.getRelease, (_event, releaseId: number) => releases.get(releaseId))
   ipcMain.handle(channels.startRelease, (_event, input: StartRelease) =>
-    releases.start({ trackId: Number(input.trackId), releaseDay: String(input.releaseDay) })
+    releases.start({
+      trackId: Number(input.trackId),
+      releaseDay: String(input.releaseDay),
+      overrides: input.overrides ?? {},
+      compress: input.compress === true
+    })
+  )
+  ipcMain.handle(channels.setReleaseCadence, (_event, releaseId: number, cadence: Cadence) =>
+    releases.setCadence(Number(releaseId), cadence)
   )
   ipcMain.handle(channels.openReleaseToday, (_event, releaseId: number) => releases.openToday(Number(releaseId)))
-  ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) =>
-    releases.actOnStep(Number(releaseId), String(stepId), parseStepAction(action))
-  )
   ipcMain.handle(channels.moveReleaseDay, (_event, releaseId: number, newDay: string) =>
     releases.moveReleaseDay(Number(releaseId), String(newDay))
   )
+  ipcMain.handle(channels.listCheckIns, (_event, releaseId: number) => checkIns.list(Number(releaseId)))
+  ipcMain.handle(channels.saveCheckIn, (_event, releaseId: number, kind: CheckInKind, numbers: unknown) =>
+    checkIns.save(Number(releaseId), kind, typeof numbers === 'object' && numbers !== null ? (numbers as Record<string, unknown>) : {})
+  )
+
+  // Drafts (R5): written through the shared Claude client when a step is first opened, costed
+  // against the release. With ELYNT_RECORD_CLAUDE_DIR set, every raw reply is saved to replay in tests.
+  const draftRecordDir = process.env['ELYNT_RECORD_CLAUDE_DIR']
+  const drafts = createDraftStore(db, {
+    claude,
+    releases,
+    profile,
+    analysis: (trackId) => analysisStore.get(trackId)?.analysis ?? null,
+    onReply: draftRecordDir
+      ? (kind, reply) => {
+          mkdirSync(draftRecordDir, { recursive: true })
+          writeFileSync(join(draftRecordDir, `draft-${kind}-${Date.now()}.json`), JSON.stringify(reply, null, 1))
+        }
+      : undefined
+  })
+  const draftKind = (kind: unknown): DraftKind => {
+    if (!DRAFT_KINDS.includes(kind as DraftKind)) throw new Error(`Unknown draft kind: ${String(kind)}`)
+    return kind as DraftKind
+  }
+  ipcMain.handle(channels.openStepDrafts, (_event, releaseId: unknown, stepId: unknown) =>
+    drafts.openStep(Number(releaseId), String(stepId))
+  )
+  ipcMain.handle(channels.regenerateDraft, (_event, releaseId: unknown, stepId: unknown, kind: unknown) =>
+    drafts.regenerate(Number(releaseId), String(stepId), draftKind(kind))
+  )
+  ipcMain.handle(channels.tweakDraft, (_event, releaseId: unknown, stepId: unknown, draftId: unknown, note: unknown) =>
+    drafts.tweak(Number(releaseId), String(stepId), Number(draftId), String(note ?? ''))
+  )
+  ipcMain.handle(channels.editDraft, (_event, draftId: unknown, text: unknown) => drafts.edit(Number(draftId), String(text ?? '')))
+  ipcMain.handle(channels.markDraftUsed, (_event, draftId: unknown) => drafts.markUsed(Number(draftId)))
+  // Ticking a step marks its drafts used (R6), which also teaches the voice from edited ones.
+  ipcMain.handle(channels.actOnPlanStep, (_event, releaseId: number, stepId: string, action: StepAction) => {
+    const parsed = parseStepAction(action)
+    const today = releases.actOnStep(Number(releaseId), String(stepId), parsed)
+    if (parsed.kind === 'done') drafts.markStepUsed(Number(releaseId), String(stepId))
+    return today
+  })
+  ipcMain.handle(channels.releaseCosts, () => releaseCosts({ releases, usage }))
 
   const visionHistory = createVisionHistoryStore(db)
   const presets = createPresetStore(db)
@@ -581,19 +706,39 @@ function start(): void {
     return result.canceled ? [] : result.filePaths
   })
 
+  ipcMain.handle(channels.reminderSettings, () => reminders.settings())
+  ipcMain.handle(channels.saveReminderSettings, (_event, input: unknown) => reminders.saveSettings(input))
+  ipcMain.handle(channels.exportPlanCalendar, async (event, releaseId: number) => {
+    const { fileName, text } = reminders.calendar(Number(releaseId))
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const options: Electron.SaveDialogOptions = {
+      title: 'Export the plan to your calendar',
+      defaultPath: join(app.getPath('documents'), fileName),
+      filters: [{ name: 'Calendar (iCalendar)', extensions: ['ics'] }]
+    }
+    const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return null
+    writeFileSync(result.filePath, text, 'utf8')
+    return result.filePath
+  })
+  tray?.start(reminders)
+
   app.on('will-quit', () => {
+    tray?.stop()
     for (const { watcher } of projectWatchers.values()) watcher.close()
     helper.stop()
     clearInterval(backupTimer)
     db.close()
   })
 
-  createWindow()
+  openWindow()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) openWindow()
   })
 }
 
+// With the tray running, closing the window only hides it, so this fires only when quitting
+// or when the tray could not start (the benchmark run).
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })

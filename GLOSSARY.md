@@ -70,6 +70,9 @@ _Avoid_: "aspect" (say format); an export's size, rate and bitrate is its export
 
 **Export queue**: the Visualizer's list of videos waiting to be rendered, including clips other tools have asked for.
 
+**Export preset**: one platform's video settings (YouTube, Vertical, Square, Spotify Canvas): size, frame rate, bitrate, lengths and limits, kept as data so a platform's new limits need no rebuild.
+_Avoid_: "preset" alone (a preset is a saved visualizer look).
+
 **Live Set**: the owner's Ableton Live project for a track, as saved in its .als file.
 _Avoid_: "session", "project file" (when the musical content is meant).
 
@@ -118,6 +121,10 @@ _Avoid_: "drop" (a drop is a section).
 **Release plan**: the dated list of steps the Release Assistant builds for one release, counting back from release day and running until the last check-in.
 
 **Playbook**: the fixed set of steps and timings that ships with the Release Assistant. A release plan is built from the playbook and then personalized.
+
+**Compressed plan**: the release plan for a release day under 21 days away. The Spotify pitch is lost, so its steps are left out, and steps already overdue are moved to the day the plan was built.
+
+**Posting cadence**: how many posts a week the plan asks for in each stretch (build-up R−14 to R−8, launch R−7 to R+7, after R+8 to R+28). The plan turns it into dated **posting days**; release day is always one.
 
 **Draft**: text the Release Assistant writes for the owner to post or send themselves, such as a caption, a pitch, or an email. The suite never posts or sends a draft on its own.
 

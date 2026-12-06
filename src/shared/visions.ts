@@ -44,3 +44,18 @@ export interface VisionFlowResult {
   /** Everything the Visualizer has spent on this track so far, all calls included. */
   trackCostUsd: number
 }
+
+/** A remix by note (V11): the picked vision as it stands, and what to change. */
+export interface VisionRemixRequest {
+  trackId: number
+  /** The set the vision was picked from. */
+  setId: number
+  plan: VisionPlan
+  note: string
+}
+
+export interface VisionRemixResult {
+  /** The fresh take, checked against the layer library. */
+  plan: VisionPlan
+  trackCostUsd: number
+}

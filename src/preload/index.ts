@@ -3,6 +3,7 @@ import { channels, type ElyntApi } from '../shared/api'
 import type { TrackAnalysisState } from '../shared/analysis'
 import type { HelperStatus } from '../shared/helper'
 import type { MixProjectChangeEvent } from '../shared/mix-project'
+import type { QueuedExport } from '../shared/export-queue'
 import type { SplitJob } from '../shared/stems'
 import type { SubjectJob } from '../shared/subject-images'
 
@@ -57,9 +58,27 @@ const api: ElyntApi = {
     list: () => ipcRenderer.invoke(channels.listReleases),
     get: (releaseId) => ipcRenderer.invoke(channels.getRelease, releaseId),
     start: (input) => ipcRenderer.invoke(channels.startRelease, input),
+    setCadence: (releaseId, cadence) => ipcRenderer.invoke(channels.setReleaseCadence, releaseId, cadence),
     openToday: (releaseId) => ipcRenderer.invoke(channels.openReleaseToday, releaseId),
     actOnStep: (releaseId, stepId, action) => ipcRenderer.invoke(channels.actOnPlanStep, releaseId, stepId, action),
-    moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay)
+    moveReleaseDay: (releaseId, newDay) => ipcRenderer.invoke(channels.moveReleaseDay, releaseId, newDay),
+    costs: () => ipcRenderer.invoke(channels.releaseCosts)
+  },
+  drafts: {
+    openStep: (releaseId, stepId) => ipcRenderer.invoke(channels.openStepDrafts, releaseId, stepId),
+    regenerate: (releaseId, stepId, kind) => ipcRenderer.invoke(channels.regenerateDraft, releaseId, stepId, kind),
+    tweak: (releaseId, stepId, draftId, note) => ipcRenderer.invoke(channels.tweakDraft, releaseId, stepId, draftId, note),
+    edit: (draftId, text) => ipcRenderer.invoke(channels.editDraft, draftId, text),
+    markUsed: (draftId) => ipcRenderer.invoke(channels.markDraftUsed, draftId)
+  },
+  reminders: {
+    settings: () => ipcRenderer.invoke(channels.reminderSettings),
+    saveSettings: (settings) => ipcRenderer.invoke(channels.saveReminderSettings, settings),
+    exportCalendar: (releaseId) => ipcRenderer.invoke(channels.exportPlanCalendar, releaseId)
+  },
+  checkIns: {
+    list: (releaseId) => ipcRenderer.invoke(channels.listCheckIns, releaseId),
+    save: (releaseId, kind, numbers) => ipcRenderer.invoke(channels.saveCheckIn, releaseId, kind, numbers)
   },
   exports: {
     chooseOutput: (trackTitle, format) => ipcRenderer.invoke(channels.chooseExportOutput, trackTitle, format),
@@ -68,6 +87,24 @@ const api: ElyntApi = {
     finish: (jobId) => ipcRenderer.invoke(channels.finishExport, jobId),
     cancel: (jobId) => ipcRenderer.invoke(channels.cancelExport, jobId),
     reveal: (path) => ipcRenderer.invoke(channels.revealExport, path)
+  },
+  exportQueue: {
+    presets: () => ipcRenderer.invoke(channels.exportPresets),
+    add: (request) => ipcRenderer.invoke(channels.addToExportQueue, request),
+    list: (filter) => ipcRenderer.invoke(channels.listExportQueue, filter),
+    files: (trackId) => ipcRenderer.invoke(channels.exportQueueFiles, trackId),
+    cancel: (id) => ipcRenderer.invoke(channels.cancelQueuedExport, id),
+    retry: (id) => ipcRenderer.invoke(channels.retryQueuedExport, id),
+    claimNext: () => ipcRenderer.invoke(channels.claimQueuedExport),
+    progress: (id, framesDone) => ipcRenderer.invoke(channels.queuedExportProgress, id, framesDone),
+    complete: (id) => ipcRenderer.invoke(channels.completeQueuedExport, id),
+    fail: (id, message) => ipcRenderer.invoke(channels.failQueuedExport, id, message),
+    reveal: (id) => ipcRenderer.invoke(channels.revealQueuedExport, id),
+    onChange: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, item: QueuedExport) => listener(item)
+      ipcRenderer.on(channels.exportQueueChanged, handler)
+      return () => ipcRenderer.off(channels.exportQueueChanged, handler)
+    }
   },
   visualizer: {
     safeZones: () => ipcRenderer.invoke(channels.safeZones),
@@ -132,7 +169,10 @@ const api: ElyntApi = {
     generate: (request) => ipcRenderer.invoke(channels.generateVisions, request),
     getWorking: (trackId) => ipcRenderer.invoke(channels.getWorkingVision, trackId),
     saveWorking: (trackId, vision, from) => ipcRenderer.invoke(channels.saveWorkingVision, trackId, vision, from),
-    trackCost: (trackId) => ipcRenderer.invoke(channels.visionTrackCost, trackId)
+    trackCost: (trackId) => ipcRenderer.invoke(channels.visionTrackCost, trackId),
+    remix: (request) => ipcRenderer.invoke(channels.remixVision, request),
+    recordChoice: (trackId, choice) => ipcRenderer.invoke(channels.recordVisionChoice, trackId, choice),
+    choices: (trackId) => ipcRenderer.invoke(channels.listVisionChoices, trackId)
   },
   helper: {
     status: () => ipcRenderer.invoke(channels.helperStatus),

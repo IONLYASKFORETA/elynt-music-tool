@@ -1,6 +1,9 @@
+import type { CheckIn, CheckInKind } from './check-in'
 import type { BenchConfig, BenchReport, FileCheck } from './bench'
 import type { SafeZones } from './formats'
 import type { ExportFormatId, ExportJob, ExportRequest, ExportResult } from './export'
+import type { ExportPresets } from './export-presets'
+import type { ExportQueueRequest, QueuedExport } from './export-queue'
 import type { TrackAnalysis, TrackAnalysisState } from './analysis'
 import type { AudioProbe, HelperStatus } from './helper'
 import type { KeyName, KeyStatus, KeyTestResult } from './keys'
@@ -11,14 +14,19 @@ import type { MixProject, MixProjectChangeEvent } from './mix-project'
 import type { CoverArt, MediaItem } from './media'
 import type { MixSetup } from './mix-setup'
 import type { ArtistProfile } from './profile'
-import type { Release, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
+import type { Release, ReleaseCost, ReleaseToday, ReleaseWithPlan, StartRelease } from './release'
+import type { Cadence } from './release-plan'
 import type { StepAction } from './release-plan-actions'
+import type { Draft, StepDrafts } from './drafts'
+import type { DraftKind } from './playbook'
+import type { ReminderSettings } from './reminders'
 import type { SplitJob, Stem } from './stems'
 import type { SubjectImage, SubjectImageRequest, SubjectJob } from './subject-images'
 import type { Track } from './track'
 import type { VisionNoteRequest, VisionNoteResult } from './vision-note'
 import type { HistoryState, Preset, PresetLevel, Snapshot, VisionKey } from './vision-history'
-import type { VisionFlowRequest, VisionFlowResult, VisionSet, WorkingVision } from './visions'
+import type { RecordedChoice, VisionChoice } from './vision-choices'
+import type { VisionFlowRequest, VisionFlowResult, VisionRemixRequest, VisionRemixResult, VisionSet, WorkingVision } from './visions'
 
 /** What the preload script exposes to the UI as `window.elynt`. */
 export interface ElyntApi {
@@ -78,12 +86,46 @@ export interface ElyntApi {
     get(releaseId: number): Promise<ReleaseWithPlan | null>
     /** Builds the plan from the newest playbook and saves it. Rejects an unknown track or a bad date. */
     start(input: StartRelease): Promise<ReleaseWithPlan>
+    /** Sets the posting cadence and rebuilds the posting days from today on. */
+    setCadence(releaseId: number, cadence: Cadence): Promise<ReleaseWithPlan>
     /** The release brought up to today: passed steps marked missed, with anything a missed hard deadline lost. */
     openToday(releaseId: number): Promise<ReleaseToday | null>
     /** Done, skip, move or reopen one step. Warnings for hard deadlines are the window's job (stepActionWarning). */
     actOnStep(releaseId: number, stepId: string, action: StepAction): Promise<ReleaseToday>
     /** Moves release day; every step shifts and done steps stay done. */
     moveReleaseDay(releaseId: number, newDay: string): Promise<ReleaseToday>
+    /** The running Claude API cost of every release, newest first, for Settings. */
+    costs(): Promise<ReleaseCost[]>
+  }
+  /** Release Assistant drafts (R5): written by Claude on the step that uses them, when it is first opened. */
+  drafts: {
+    /** A step's drafts and tailored coaching, writing any that are missing. Offline, `problem` says so. */
+    openStep(releaseId: number, stepId: string): Promise<StepDrafts>
+    regenerate(releaseId: number, stepId: string, kind: DraftKind): Promise<StepDrafts>
+    /** Rewrites one draft following a note such as "shorter" or "more hype". */
+    tweak(releaseId: number, stepId: string, draftId: number, note: string): Promise<StepDrafts>
+    /** Saves the owner's own text; the rule check's breaks come back as warnings. */
+    edit(draftId: number, text: string): Promise<Draft>
+    /** Marks a draft used, when the owner copies it. Ticking a step marks its drafts used too. */
+    markUsed(draftId: number): Promise<Draft>
+  }
+  /** Release Assistant reminders (R10): the tray's morning time and quiet hours, and the .ics export. */
+  reminders: {
+    settings(): Promise<ReminderSettings>
+    /** Saves the morning time and quiet hours (HH:MM). Rejects a time that isn't one. */
+    saveSettings(settings: ReminderSettings): Promise<ReminderSettings>
+    /** Opens a save dialog and writes the release plan as an .ics file. Resolves to its path, or null if cancelled. */
+    exportCalendar(releaseId: number): Promise<string | null>
+  }
+  /** Release Assistant check-ins: the release-day baseline, R+7 and R+28. */
+  checkIns: {
+    /** A release's saved check-ins, in plan order. */
+    list(releaseId: number): Promise<CheckIn[]>
+    /**
+     * Saves a check-in form (blank fields are fine) and returns it with its derived numbers and
+     * comparison. Numbers may come as typed text ("1,200"). Follower counts and monthly listeners also update the artist profile.
+     */
+    save(releaseId: number, kind: CheckInKind, numbers: Record<string, number | string | null>): Promise<CheckIn>
   }
   /** Video export. The window renders frames; the main process owns FFmpeg and the file. */
   exports: {
@@ -96,6 +138,32 @@ export interface ElyntApi {
     cancel(jobId: string): Promise<void>
     /** Shows a finished video in Explorer. */
     reveal(path: string): Promise<void>
+  }
+  /**
+   * The export queue (V17): renders waiting their turn, run one at a time in the background by
+   * the window. Every tool adds renders through `add` with one request type (the Release
+   * Assistant's clip requests too). Finished videos stay attached to their track.
+   */
+  exportQueue: {
+    /** The export presets as data: the owner's export-presets.json beside the database, else the shipped ones. */
+    presets(): Promise<ExportPresets>
+    /** Plans and queues every render, or none: rejects with a reason the UI can show. */
+    add(request: ExportQueueRequest): Promise<QueuedExport[]>
+    list(filter?: { trackId?: number; batch?: string }): Promise<QueuedExport[]>
+    /** A track's finished videos, newest first. */
+    files(trackId: number): Promise<QueuedExport[]>
+    cancel(id: number): Promise<QueuedExport>
+    retry(id: number): Promise<QueuedExport>
+    /** For the window's runner: starts the oldest waiting render, or null. */
+    claimNext(): Promise<QueuedExport | null>
+    progress(id: number, framesDone: number): Promise<void>
+    /** The render's file is finished; it is attached to the track. */
+    complete(id: number): Promise<void>
+    fail(id: number, message: string): Promise<void>
+    /** Shows a finished video from the queue in Explorer. */
+    reveal(id: number): Promise<void>
+    /** Calls back whenever a render is queued, moves on or reports progress. Returns a function that stops listening. */
+    onChange(listener: (item: QueuedExport) => void): () => void
   }
   visualizer: {
     /** The safe zones per format (V16): the owner's safe-zones.json beside the database, else the shipped margins. Read fresh each call. */
@@ -168,6 +236,12 @@ export interface ElyntApi {
     saveWorking(trackId: number, vision: unknown, from: WorkingVision['from']): Promise<WorkingVision>
     /** Everything the Visualizer has spent on Claude and Gemini calls for this track, in US dollars. */
     trackCost(trackId: number): Promise<number>
+    /** A remix by note (V11): a fresh take on the picked vision from Claude. Recorded for the taste profile. */
+    remix(request: VisionRemixRequest): Promise<VisionRemixResult>
+    /** Keeps a pick, borrow or override (V11) for the taste profile (V19). */
+    recordChoice(trackId: number, choice: VisionChoice): Promise<RecordedChoice>
+    /** Every recorded choice, oldest first; one track's when given. */
+    choices(trackId?: number): Promise<RecordedChoice[]>
   }
   /**
    * Subject images (V9): options for a track's Subject layers, made ahead of time by the helper's
@@ -254,9 +328,21 @@ export const channels = {
   listReleases: 'releases:list',
   getRelease: 'releases:get',
   startRelease: 'releases:start',
+  setReleaseCadence: 'releases:set-cadence',
   openReleaseToday: 'releases:open-today',
   actOnPlanStep: 'releases:act-on-step',
   moveReleaseDay: 'releases:move-release-day',
+  releaseCosts: 'releases:costs',
+  openStepDrafts: 'drafts:open-step',
+  regenerateDraft: 'drafts:regenerate',
+  tweakDraft: 'drafts:tweak',
+  editDraft: 'drafts:edit',
+  markDraftUsed: 'drafts:mark-used',
+  reminderSettings: 'reminders:settings',
+  saveReminderSettings: 'reminders:save-settings',
+  exportPlanCalendar: 'reminders:export-calendar',
+  listCheckIns: 'check-ins:list',
+  saveCheckIn: 'check-ins:save',
   getMixSetup: 'mix-setup:get',
   saveMixSetup: 'mix-setup:save',
   pickReferenceTracks: 'mix-setup:pick-reference-tracks',
@@ -276,6 +362,9 @@ export const channels = {
   getWorkingVision: 'visions:get-working',
   saveWorkingVision: 'visions:save-working',
   visionTrackCost: 'visions:track-cost',
+  remixVision: 'visions:remix',
+  recordVisionChoice: 'visions:record-choice',
+  listVisionChoices: 'visions:choices',
   helperStatus: 'helper:status',
   helperStatusChanged: 'helper:status-changed',
   probeTrack: 'helper:probe-track',
@@ -285,6 +374,18 @@ export const channels = {
   finishExport: 'exports:finish',
   cancelExport: 'exports:cancel',
   revealExport: 'exports:reveal',
+  exportPresets: 'export-queue:presets',
+  addToExportQueue: 'export-queue:add',
+  listExportQueue: 'export-queue:list',
+  exportQueueFiles: 'export-queue:files',
+  cancelQueuedExport: 'export-queue:cancel',
+  retryQueuedExport: 'export-queue:retry',
+  claimQueuedExport: 'export-queue:claim',
+  queuedExportProgress: 'export-queue:progress',
+  completeQueuedExport: 'export-queue:complete',
+  failQueuedExport: 'export-queue:fail',
+  revealQueuedExport: 'export-queue:reveal',
+  exportQueueChanged: 'export-queue:changed',
   safeZones: 'visualizer:safe-zones',
   benchConfig: 'bench:config',
   benchCheckFile: 'bench:check-file',

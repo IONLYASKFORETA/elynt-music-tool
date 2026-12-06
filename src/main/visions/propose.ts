@@ -2,12 +2,14 @@ import type Anthropic from '@anthropic-ai/sdk'
 import type { TrackAnalysis } from '../../shared/analysis'
 import { clock, describeAnswers, type TapAnswers, type TapQuestion } from '../../shared/tap-questions'
 import {
+  checkVisionReply,
   checkVisionsReply,
   LAYER_CATALOG,
   LAYER_KINDS,
   PLAN_MAX_ACTIVE_LAYERS,
   REACTS_TO,
   VISION_COUNT,
+  visionSchema,
   visionsSchema,
   type VisionPlan
 } from '../../shared/vision-plan'
@@ -43,19 +45,61 @@ export const VISION_ATTEMPTS = 3
  */
 export async function proposeVisions({ claude, onReply }: ProposeDeps, ask: VisionAsk): Promise<{ visions: VisionPlan[]; attempts: number }> {
   const sectionCount = ask.analysis.sections.length
-  const first = visionPrompt(ask)
+  const { result, attempts } = await askUntilValid({ claude, onReply }, ask.trackId, visionPrompt(ask), visionsSchema(), (reply) => {
+    const checked = checkVisionsReply(reply, sectionCount)
+    return checked.ok ? { ok: true, value: checked.visions } : checked
+  }, `Send all ${VISION_COUNT} visions again with these fixed.`)
+  return { visions: result, attempts }
+}
+
+/** A remix by note (V11): the vision picked, and Aden's note on what to change. */
+export interface RemixAsk extends VisionAsk {
+  plan: VisionPlan
+  note: string
+}
+
+/**
+ * Asks Claude for a fresh take on one vision, steered by a note ("colder, more chrome"), checked
+ * against the layer library like the three, and asked again when it doesn't pass.
+ */
+export async function remixVision({ claude, onReply }: ProposeDeps, ask: RemixAsk): Promise<{ vision: VisionPlan; attempts: number }> {
+  const note = ask.note.trim()
+  if (!note) throw new Error('Write a note saying what to change.')
+  const sectionCount = ask.analysis.sections.length
+  const prompt = `${trackContext(ask)}
+
+The producer picked this vision:
+${JSON.stringify(ask.plan)}
+
+Their note for a remix: ${note}
+
+Write one fresh take on this vision that follows the note. Keep what the note doesn't touch, unless changing it is what makes the note work. Plan every section again.`
+  const { result, attempts } = await askUntilValid({ claude, onReply }, ask.trackId, prompt, visionSchema(), (reply) => {
+    const checked = checkVisionReply(reply, sectionCount)
+    return checked.ok ? { ok: true, value: checked.vision } : checked
+  }, 'Send the vision again with these fixed.')
+  return { vision: result, attempts }
+}
+
+type Checked<T> = { ok: true; value: T } | { ok: false; problems: string[] }
+
+/**
+ * Asks Claude, checks the reply, and asks again (saying what was wrong) when it doesn't pass,
+ * up to VISION_ATTEMPTS times. Every call is costed against the track by the Claude client.
+ */
+async function askUntilValid<T>(
+  { claude, onReply }: ProposeDeps,
+  trackId: number,
+  first: string,
+  schema: Record<string, unknown>,
+  check: (reply: unknown) => Checked<T>,
+  askAgain: string
+): Promise<{ result: T; attempts: number }> {
   let prompt: string | Anthropic.MessageParam[] = first
   for (let attempt = 1; attempt <= VISION_ATTEMPTS; attempt++) {
     let reply: unknown
     try {
-      reply = await claude.json<unknown>({
-        tool: 'visualizer',
-        tier: 'strongest',
-        trackId: ask.trackId,
-        system: SYSTEM,
-        prompt,
-        schema: visionsSchema()
-      })
+      reply = await claude.json<unknown>({ tool: 'visualizer', tier: 'strongest', trackId, system: SYSTEM, prompt, schema })
     } catch (error) {
       if (error instanceof ClaudeError && error.code === 'bad-output') {
         prompt = first
@@ -64,15 +108,12 @@ export async function proposeVisions({ claude, onReply }: ProposeDeps, ask: Visi
       throw error
     }
     onReply?.(reply)
-    const checked = checkVisionsReply(reply, sectionCount)
-    if (checked.ok) return { visions: checked.visions, attempts: attempt }
+    const checked = check(reply)
+    if (checked.ok) return { result: checked.value, attempts: attempt }
     prompt = [
       { role: 'user', content: first },
       { role: 'assistant', content: JSON.stringify(reply) },
-      {
-        role: 'user',
-        content: `That reply can't be used:\n${checked.problems.map((p) => `- ${p}`).join('\n')}\nSend all ${VISION_COUNT} visions again with these fixed.`
-      }
+      { role: 'user', content: `That reply can't be used:\n${checked.problems.map((p) => `- ${p}`).join('\n')}\n${askAgain}` }
     ]
   }
   throw new ClaudeError('bad-output', MESSAGES.badOutput)
@@ -100,6 +141,13 @@ ${catalog}
 Write ${VISION_COUNT} visions that are clearly different from each other, each with a short name, a one-line concept, a palette of #rrggbb colors, motifs, a plan for every section by its index, how the drop lands (with an intensity from 0 to 1), and the type treatment (the owner's words to set on screen, if any, and katakana on or off).`
 
 function visionPrompt(ask: VisionAsk): string {
+  return `${trackContext(ask)}
+
+Write the ${VISION_COUNT} visions.`
+}
+
+/** The track, its analysis, the brief and the answers, as Claude reads them. */
+function trackContext(ask: VisionAsk): string {
   const { analysis: a } = ask
   const bar = (60 / a.bpm) * a.beatsPerBar
   const energy = (start: number, end: number) => {
@@ -126,7 +174,5 @@ Mood read from the audio: ${mood}.${detail}
 
 ${brief}
 
-${answers.length ? `The producer's answers:\n${answers.map((x) => `- ${x}`).join('\n')}` : 'No answers to tap questions.'}
-
-Write the ${VISION_COUNT} visions.`
+${answers.length ? `The producer's answers:\n${answers.map((x) => `- ${x}`).join('\n')}` : 'No answers to tap questions.'}`
 }

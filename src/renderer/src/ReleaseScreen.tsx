@@ -1,8 +1,22 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { createContext, Fragment, useCallback, useContext, useEffect, useState } from 'react'
+import { DRAFT_SPECS, draftBlanks, type Draft, type StepDrafts } from '../../shared/drafts'
 import { formatOffset, LANES, STEP_RULES, TAGS } from '../../shared/playbook'
 import type { Release, ReleaseToday, ReleaseWithPlan } from '../../shared/release'
 import { boardOf } from '../../shared/release-board'
-import { stepsByPhase, type PlanStep, type ReleasePlan } from '../../shared/release-plan'
+import { GOALS, type GoalId } from '../../shared/profile'
+import {
+  CADENCE_WINDOWS,
+  checkReleaseDay,
+  isCalendarDate,
+  isPostingStep,
+  localDay,
+  stepBudget,
+  stepsByPhase,
+  type Cadence,
+  type PlanStep,
+  type ReleasePlan
+} from '../../shared/release-plan'
+import { SUBGENRES, subgenreName, type SubgenreId } from '../../shared/subgenres'
 import {
   countdownLabel,
   stepActionWarning,
@@ -12,6 +26,9 @@ import {
   type TodayView
 } from '../../shared/release-plan-actions'
 import type { Track } from '../../shared/track'
+import { checkInKindOfStep } from '../../shared/check-in'
+import { CheckInForm } from './CheckInForm'
+import { ReminderSettingsPanel } from './ReminderSettingsPanel'
 
 function message(e: unknown): string {
   return String(e).replace(/^Error: Error invoking remote method '[^']+': (Error: )?/, '')
@@ -35,6 +52,15 @@ const PLAN_TABS = [
 ] as const
 
 type PlanTab = (typeof PLAN_TABS)[number]['id']
+
+/** The open plan, for step details that show plan-wide things such as the budget split. */
+const PlanContext = createContext<ReleasePlan | null>(null)
+/** The release whose plan is showing, for step parts that save to it (check-in forms, drafts). */
+const ReleaseIdContext = createContext<number | null>(null)
+
+function dollars(amount: number): string {
+  return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`
+}
 type OnAct = (step: PlanStep, action: StepAction) => void
 
 /** The Release Assistant: start a release, then see its plan. */
@@ -87,6 +113,7 @@ export function ReleaseScreen({ tracks }: { tracks: Track[] }) {
       ) : (
         <ReleasePlanView key={openId} releaseId={openId} />
       )}
+      <ReminderSettingsPanel />
     </div>
   )
 }
@@ -94,15 +121,28 @@ export function ReleaseScreen({ tracks }: { tracks: Track[] }) {
 function StartRelease({ tracks, onStarted }: { tracks: Track[]; onStarted: (r: ReleaseWithPlan) => Promise<void> }) {
   const [trackId, setTrackId] = useState<number | ''>('')
   const [releaseDay, setReleaseDay] = useState('')
+  const [subgenre, setSubgenre] = useState<SubgenreId | ''>('')
+  const [budget, setBudget] = useState('')
+  const [goal, setGoal] = useState<GoalId | ''>('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const today = localDay(new Date())
+  const pastDay = isCalendarDate(releaseDay) && releaseDay < today
+  const warnings = isCalendarDate(releaseDay) && !pastDay ? checkReleaseDay(releaseDay, today) : []
+  const shortNotice = warnings.some((w) => w.kind === 'short-notice')
 
   const start = async () => {
     if (trackId === '' || !releaseDay) return
     setBusy(true)
     setError(null)
     try {
-      await onStarted(await window.elynt.releases.start({ trackId, releaseDay }))
+      const overrides = {
+        subgenre: subgenre === '' ? null : subgenre,
+        budget: budget.trim() === '' ? null : Number(budget),
+        goal: goal === '' ? null : goal
+      }
+      await onStarted(await window.elynt.releases.start({ trackId, releaseDay, overrides, compress: shortNotice }))
     } catch (e) {
       setError(message(e))
     } finally {
@@ -133,10 +173,51 @@ function StartRelease({ tracks, onStarted }: { tracks: Track[]; onStarted: (r: R
           <span>Release day</span>
           <input type="date" value={releaseDay} onChange={(e) => setReleaseDay(e.target.value)} />
         </label>
-        <button className="add" onClick={start} disabled={busy || trackId === '' || !releaseDay}>
-          {busy ? 'Building plan…' : 'Build the plan'}
+        <button className="add" onClick={start} disabled={busy || trackId === '' || !releaseDay || pastDay}>
+          {busy ? 'Building plan…' : shortNotice ? 'Go ahead with a compressed plan' : 'Build the plan'}
         </button>
       </div>
+      {pastDay && <p className="error">That day has passed. Pick a release day from today on.</p>}
+      {warnings.map((w) => (
+        <p key={w.kind} className="plan-warning" role="alert">
+          {w.message}{' '}
+          <button className="link" onClick={() => setReleaseDay(w.suggestedDay)}>
+            Use {formatDay(w.suggestedDay)}
+          </button>
+        </p>
+      ))}
+      <details className="release-overrides">
+        <summary>This release only: subgenre, budget and goal</summary>
+        <p className="hint">Leave these blank to use your artist profile.</p>
+        <div className="release-start-row">
+          <label className="field">
+            <span>Subgenre</span>
+            <select value={subgenre} onChange={(e) => setSubgenre(e.target.value as SubgenreId | '')}>
+              <option value="">From your profile</option>
+              {SUBGENRES.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {subgenreName(g.id)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Budget (USD)</span>
+            <input type="number" min="0" step="0.01" value={budget} onChange={(e) => setBudget(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Goal</span>
+            <select value={goal} onChange={(e) => setGoal(e.target.value as GoalId | '')}>
+              <option value="">From your profile</option>
+              {GOALS.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </details>
       {error && <p className="error">{error}</p>}
     </section>
   )
@@ -181,6 +262,15 @@ function ReleasePlanView({ releaseId }: { releaseId: number }) {
     if (ok) void run(() => window.elynt.releases.moveReleaseDay(releaseId, newDay)).then(() => setNewDay(''))
   }
 
+  const exportCalendar = async () => {
+    setError(null)
+    try {
+      await window.elynt.reminders.exportCalendar(releaseId)
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
   if (!data) return error ? <p className="error">{error}</p> : null
   const { release, plan } = data
   const view = todayView(plan, data.today)
@@ -211,6 +301,12 @@ function ReleasePlanView({ releaseId }: { releaseId: number }) {
               Move
             </button>
           </label>
+          <button
+            title="Writes every dated step to an .ics file for your phone's calendar. Export again after changes."
+            onClick={() => void exportCalendar()}
+          >
+            Export to calendar
+          </button>
         </div>
       </header>
       {error && <p className="error">{error}</p>}
@@ -219,6 +315,23 @@ function ReleasePlanView({ releaseId }: { releaseId: number }) {
           {l.message}
         </p>
       ))}
+      {plan.warnings.map((w) => (
+        <p key={w.kind} className="plan-warning">
+          {w.kind === 'short-notice' && plan.compressed
+            ? 'Compressed plan: release day was under 21 days away when it was planned, so the Spotify pitch steps were left out and overdue steps were moved to that day.'
+            : w.message}
+        </p>
+      ))}
+      <PlanSettings
+        key={JSON.stringify(plan.cadence)}
+        plan={plan}
+        onCadence={(cadence) =>
+          void run(async () => {
+            await window.elynt.releases.setCadence(releaseId, cadence)
+            return (await window.elynt.releases.openToday(releaseId)) as ReleaseToday
+          })
+        }
+      />
       <div className="plan-tabs" role="tablist">
         {PLAN_TABS.map((t) => (
           <button
@@ -232,10 +345,52 @@ function ReleasePlanView({ releaseId }: { releaseId: number }) {
           </button>
         ))}
       </div>
-      {tab === 'today' && <Today view={view} today={data.today} onAct={act} />}
-      {tab === 'timeline' && <Timeline plan={plan} onAct={act} />}
-      {tab === 'board' && <Board plan={plan} today={data.today} onAct={act} />}
+      <ReleaseIdContext.Provider value={releaseId}>
+        <PlanContext.Provider value={plan}>
+          {tab === 'today' && <Today view={view} today={data.today} onAct={act} />}
+          {tab === 'timeline' && <Timeline plan={plan} onAct={act} />}
+          {tab === 'board' && <Board plan={plan} today={data.today} onAct={act} />}
+        </PlanContext.Provider>
+      </ReleaseIdContext.Provider>
     </section>
+  )
+}
+
+/** The budget split and the posting cadence (#62). Changing the cadence rebuilds the posting days. */
+function PlanSettings({ plan, onCadence }: { plan: ReleasePlan; onCadence: (cadence: Cadence) => void }) {
+  const [cadence, setCadence] = useState<Cadence>(plan.cadence)
+  const changed = CADENCE_WINDOWS.some((w) => cadence[w.id] !== plan.cadence[w.id])
+  const { total, curatorReviews, djPool, heldBack } = plan.budget
+
+  return (
+    <details className="plan-settings">
+      <summary>
+        Budget {dollars(total)} · posting {CADENCE_WINDOWS.map((w) => plan.cadence[w.id]).join(' / ')} a week
+      </summary>
+      <p>
+        Budget {dollars(total)}: {dollars(curatorReviews)} for curator reviews, {dollars(djPool)} for a DJ promo pool,{' '}
+        {dollars(heldBack)} held back for a boost once something starts working. None of it goes on playlist placement
+        or guaranteed streams.
+      </p>
+      <div className="release-start-row">
+        {CADENCE_WINDOWS.map((w) => (
+          <label key={w.id} className="field">
+            <span>{w.name}</span>
+            <select value={cadence[w.id]} onChange={(e) => setCadence({ ...cadence, [w.id]: Number(e.target.value) })}>
+              {[0, 1, 2, 3, 4, 5, 6, 7].map((n) => (
+                <option key={n} value={n}>
+                  {n === 7 ? 'Daily' : `${n} a week`}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <button disabled={!changed} onClick={() => onCadence(cadence)}>
+          Rebuild posting days
+        </button>
+      </div>
+      <p className="hint">Posting days from today on are rebuilt; past and finished ones stay as they are.</p>
+    </details>
   )
 }
 
@@ -383,6 +538,7 @@ function StepSummary({ step: s }: { step: PlanStep }) {
         {STATUS_NAMES[s.status] && <span className={`badge badge-status-${s.status}`}>{STATUS_NAMES[s.status]}</span>}
         {s.movedFrom && <span className="badge">Moved from {formatDay(s.movedFrom, false)}</span>}
         {s.hardDeadline && <span className="badge badge-hard">Hard deadline</span>}
+        {isPostingStep(s.stepId) && <span className="badge">Posting day</span>}
         <span className={`badge badge-${s.step.tag}`}>{tag}</span>
         <span className="badge">{lane}</span>
       </span>
@@ -403,6 +559,30 @@ const STATUS_NAMES: Record<PlanStep['status'], string | null> = {
  */
 function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
   const [moveTo, setMoveTo] = useState('')
+  const releaseId = useContext(ReleaseIdContext)
+  const [ai, setAi] = useState<StepDrafts | null>(null)
+  const [aiError, setAiError] = useState<string | null>(null)
+  const [writing, setWriting] = useState(false)
+
+  // Drafts and tailored coaching are written when the step is first opened, then read back.
+  useEffect(() => {
+    if (releaseId === null) return
+    let live = true
+    setWriting(true)
+    window.elynt.drafts
+      .openStep(releaseId, s.stepId)
+      .then(
+        (next) => live && setAi(next),
+        (e: unknown) => live && setAiError(message(e))
+      )
+      .finally(() => live && setWriting(false))
+    return () => {
+      live = false
+    }
+  }, [releaseId, s.stepId, s.status])
+  const plan = useContext(PlanContext)
+  const checkInKind = checkInKindOfStep(s.stepId)
+  const budget = plan ? stepBudget(plan, s.stepId) : null
   const when = s.step.when
   const rule = 'rule' in when ? STEP_RULES.find((r) => r.id === when.rule) : null
 
@@ -419,9 +599,55 @@ function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
       <dt>What</dt>
       <dd>{s.step.what}</dd>
       <dt>Why</dt>
-      <dd>{s.step.why}</dd>
+      <dd>{ai?.coaching?.why ?? s.step.why}</dd>
       <dt>How</dt>
-      <dd>{s.step.how}</dd>
+      <dd>{ai?.coaching?.how ?? s.step.how}</dd>
+      {ai?.coaching && (
+        <dd className="step-coached">
+          <details>
+            <summary>Tailored to you by Claude · show the playbook text</summary>
+            <p>{s.step.why}</p>
+            <p>{s.step.how}</p>
+          </details>
+        </dd>
+      )}
+      {releaseId !== null && (
+        <DraftList
+          releaseId={releaseId}
+          step={s}
+          state={ai}
+          writing={writing}
+          error={aiError}
+          onChange={(next) => {
+            setAiError(null)
+            setAi(next)
+          }}
+          onBusy={setWriting}
+          onError={setAiError}
+        />
+      )}
+      {budget !== null && (
+        <>
+          <dt>Budget</dt>
+          <dd>
+            {budget === 0 ? 'No money set aside: use the free options.' : `${dollars(budget)} from this release’s budget.`}
+          </dd>
+        </>
+      )}
+      {checkInKind && releaseId !== null && (
+        <>
+          <dt>Check-in</dt>
+          <dd>
+            <CheckInForm
+              releaseId={releaseId}
+              kind={checkInKind}
+              onSaved={() => {
+                if (s.status !== 'done') onAct(s, { kind: 'done' })
+              }}
+            />
+          </dd>
+        </>
+      )}
       <dd className="step-actions">
         {s.status === 'done' || s.status === 'skipped' ? (
           <button onClick={() => onAct(s, { kind: 'reopen' })}>{s.status === 'done' ? 'Mark not done' : 'Unskip'}</button>
@@ -445,5 +671,188 @@ function StepDetail({ step: s, onAct }: { step: PlanStep; onAct: OnAct }) {
         </button>
       </dd>
     </dl>
+  )
+}
+
+/** A step's drafts with Copy, Edit, Regenerate and Tweak (R5). Shows a needs-internet note offline. */
+function DraftList({
+  releaseId,
+  step: s,
+  state,
+  writing,
+  error,
+  onChange,
+  onBusy,
+  onError
+}: {
+  releaseId: number
+  step: PlanStep
+  state: StepDrafts | null
+  writing: boolean
+  error: string | null
+  onChange: (next: StepDrafts) => void
+  onBusy: (busy: boolean) => void
+  onError: (message: string) => void
+}) {
+  const kinds = s.step.draftKinds.filter((k) => DRAFT_SPECS[k])
+  const problem = state?.problem ?? null
+  if (kinds.length === 0 && !problem && !error) return null
+
+  const run = async (call: () => Promise<StepDrafts>) => {
+    onBusy(true)
+    try {
+      onChange(await call())
+    } catch (e) {
+      onError(message(e))
+    } finally {
+      onBusy(false)
+    }
+  }
+  const replaceDraft = (draft: Draft) => {
+    if (state) onChange({ ...state, drafts: state.drafts.map((d) => (d.id === draft.id ? draft : d)) })
+  }
+
+  return (
+    <>
+      <dt>Drafts</dt>
+      <dd className="drafts">
+        {problem && (
+          <p className={problem.code === 'other' ? 'error' : 'hint draft-offline'} role="status">
+            {problem.message}
+          </p>
+        )}
+        {error && <p className="error">{error}</p>}
+        {writing && <p className="hint">Claude is writing…</p>}
+        {kinds.map((kind) => {
+          const spec = DRAFT_SPECS[kind]!
+          const drafts = state?.drafts.filter((d) => d.kind === kind) ?? []
+          return (
+            <div key={kind} className="draft-kind">
+              <h4>
+                {spec.name}
+                <button
+                  disabled={writing}
+                  onClick={() => void run(() => window.elynt.drafts.regenerate(releaseId, s.stepId, kind))}
+                >
+                  {drafts.length ? 'Regenerate' : 'Write it'}
+                </button>
+              </h4>
+              {drafts.map((d) => (
+                <DraftCard
+                  key={d.id}
+                  draft={d}
+                  maxChars={spec.maxChars}
+                  busy={writing}
+                  onSaved={replaceDraft}
+                  onError={onError}
+                  onTweak={(note) => void run(() => window.elynt.drafts.tweak(releaseId, s.stepId, d.id, note))}
+                />
+              ))}
+            </div>
+          )
+        })}
+      </dd>
+    </>
+  )
+}
+
+function DraftCard({
+  draft: d,
+  maxChars,
+  busy,
+  onSaved,
+  onError,
+  onTweak
+}: {
+  draft: Draft
+  maxChars: number
+  busy: boolean
+  onSaved: (draft: Draft) => void
+  onError: (message: string) => void
+  onTweak: (note: string) => void
+}) {
+  const [editing, setEditing] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(d.text)
+      setCopied(true)
+      onSaved(await window.elynt.drafts.markUsed(d.id))
+    } catch (e) {
+      onError(message(e))
+    }
+  }
+  const save = async () => {
+    if (editing === null) return
+    try {
+      onSaved(await window.elynt.drafts.edit(d.id, editing))
+      setEditing(null)
+    } catch (e) {
+      onError(message(e))
+    }
+  }
+
+  return (
+    <div className="draft">
+      {editing === null ? (
+        <p className="draft-text">
+          {draftBlanks(d.text).map((piece, i) =>
+            piece.blank ? (
+              <mark key={i} className="draft-blank" title="Fill this in yourself">
+                {piece.text}
+              </mark>
+            ) : (
+              piece.text
+            )
+          )}
+        </p>
+      ) : (
+        <textarea value={editing} rows={5} onChange={(e) => setEditing(e.target.value)} />
+      )}
+      <p className="draft-meta">
+        {(editing ?? d.text).length} / {maxChars} characters
+        {d.used && <span className="badge">Used</span>}
+        {d.edited && <span className="badge">Edited</span>}
+      </p>
+      {d.warnings.map((w) => (
+        <p key={w.rule} className="error">
+          {w.message}
+        </p>
+      ))}
+      <div className="step-actions draft-actions">
+        {editing === null ? (
+          <>
+            <button className="add" onClick={() => void copy()}>
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+            <button onClick={() => setEditing(d.text)}>Edit</button>
+            <input
+              placeholder="Tweak: shorter, more hype…"
+              aria-label="Tweak note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <button
+              disabled={busy || !note.trim()}
+              onClick={() => {
+                onTweak(note)
+                setNote('')
+              }}
+            >
+              Tweak
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="add" onClick={() => void save()}>
+              Save
+            </button>
+            <button onClick={() => setEditing(null)}>Cancel</button>
+          </>
+        )}
+      </div>
+    </div>
   )
 }

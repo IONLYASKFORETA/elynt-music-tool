@@ -200,6 +200,15 @@ const obj = (properties: Record<string, unknown>) => ({
  * counts or string patterns, so `checkVisionsReply` checks those.
  */
 export function visionsSchema(): Record<string, unknown> {
+  return obj({ visions: { type: 'array', items: oneVisionSchema(), description: 'exactly 3 visions' } })
+}
+
+/** The schema for a remix (V11): one vision, shaped like each of the three. */
+export function visionSchema(): Record<string, unknown> {
+  return obj({ vision: oneVisionSchema() })
+}
+
+function oneVisionSchema(): Record<string, unknown> {
   const layerVariants = LAYER_KINDS.map((kind) => {
     const spec = LAYER_CATALOG[kind]
     const params = Object.fromEntries(
@@ -215,7 +224,7 @@ export function visionsSchema(): Record<string, unknown> {
       params: obj(params)
     })
   })
-  const vision = obj({
+  return obj({
     name: str('two or three words'),
     concept: str('one line'),
     palette: { type: 'array', items: str('#rrggbb'), description: '3 to 5 colors' },
@@ -232,7 +241,6 @@ export function visionsSchema(): Record<string, unknown> {
     drop: obj({ lands: str('how the drop lands, one or two sentences'), intensity: num('0 to 1') }),
     type: obj({ treatment: str(), words: str('short words to set on screen, or empty'), katakana: { type: 'boolean' } })
   })
-  return obj({ visions: { type: 'array', items: vision, description: 'exactly 3 visions' } })
 }
 
 export type CheckResult = { ok: true; visions: VisionPlan[] } | { ok: false; problems: string[] }
@@ -254,6 +262,16 @@ export function checkVisionsReply(reply: unknown, sectionCount: number): CheckRe
   const problems: string[] = []
   const visions = reply.visions.map((raw, i) => checkVision(raw, sectionCount, `Vision ${i + 1}`, problems))
   return problems.length ? { ok: false, problems } : { ok: true, visions }
+}
+
+export type CheckOneResult = { ok: true; vision: VisionPlan } | { ok: false; problems: string[] }
+
+/** Checks a remix reply (V11): one vision, held to the same rules as each of the three. */
+export function checkVisionReply(reply: unknown, sectionCount: number): CheckOneResult {
+  if (!isObject(reply) || !isObject(reply.vision)) return { ok: false, problems: ['The reply must be an object with a "vision" in it.'] }
+  const problems: string[] = []
+  const vision = checkVision(reply.vision, sectionCount, 'The vision', problems)
+  return problems.length ? { ok: false, problems } : { ok: true, vision }
 }
 
 function checkVision(raw: unknown, sectionCount: number, where: string, problems: string[]): VisionPlan {

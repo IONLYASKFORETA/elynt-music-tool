@@ -301,6 +301,136 @@ export const migrations: Migration[] = [
     `
   },
   {
+    version: 15,
+    name: 'release plan rules',
+    // Release Assistant plan rules (R2). planned_on is the day the plan was built, so the
+    // short-notice rule reads the same every time the plan is rebuilt. cadence is the owner's
+    // posting cadence as JSON, null for the default. hidden_steps lists, as JSON, the playbook
+    // steps the owner didn't qualify for; each joins the plan once the profile qualifies. Streams
+    // in the last 28 days gate Marquee and Showcase.
+    sql: `
+      ALTER TABLE releases ADD COLUMN planned_on TEXT;
+      ALTER TABLE releases ADD COLUMN hidden_steps TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE releases ADD COLUMN compressed INTEGER NOT NULL DEFAULT 0 CHECK (compressed IN (0, 1));
+      ALTER TABLE releases ADD COLUMN cadence TEXT;
+      ALTER TABLE artist_profile ADD COLUMN spotify_streams_28d INTEGER;
+    `
+  },
+  {
+    version: 17,
+    name: 'vision-choices',
+    // Pick, remix and overrides (V11): every pick, remix and light override Aden makes, as a
+    // VisionChoice JSON value, kept for the taste profile (V19) to learn from. Undo doesn't remove one.
+    sql: `
+      CREATE TABLE vision_choices (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        track_id   INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        kind       TEXT NOT NULL,
+        choice     TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX vision_choices_track ON vision_choices (track_id);
+    `
+  },
+  {
+    version: 18,
+    name: 'export queue',
+    // The export queue (V17): videos waiting to render, oldest first, one at a time. Any tool can
+    // ask (requested_by); renders from one request share a batch. spec and plan are JSON
+    // (RenderSpec, RenderPlan). A done row is a finished video attached to its track.
+    sql: `
+      CREATE TABLE export_queue (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch        TEXT NOT NULL,
+        track_id     INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        requested_by TEXT NOT NULL,
+        preset       TEXT NOT NULL,
+        spec         TEXT NOT NULL,
+        plan         TEXT NOT NULL,
+        status       TEXT NOT NULL DEFAULT 'queued'
+          CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+        frames_done  INTEGER NOT NULL DEFAULT 0,
+        output_path  TEXT,
+        bytes        INTEGER,
+        error        TEXT,
+        queued_at    TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+      );
+      CREATE INDEX export_queue_status ON export_queue (status, id);
+      CREATE INDEX export_queue_track ON export_queue (track_id);
+      CREATE INDEX export_queue_batch ON export_queue (batch);
+    `
+  },
+  {
+    version: 20,
+    name: 'check-ins',
+    // Release Assistant check-ins (R8): one row per release and kind (baseline on release day,
+    // d7, d28). numbers holds what was typed in, every field nullable; derived holds save rate,
+    // streams per listener and follower gain as of the last save. proposals (R+7) and
+    // retrospective (R+28) are written by the check-in analyst (R9).
+    sql: `
+      CREATE TABLE check_ins (
+        release_id    INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
+        kind          TEXT NOT NULL CHECK (kind IN ('baseline', 'd7', 'd28')),
+        numbers       TEXT NOT NULL,
+        derived       TEXT NOT NULL,
+        proposals     TEXT,
+        retrospective TEXT,
+        saved_at      TEXT NOT NULL,
+        PRIMARY KEY (release_id, kind)
+      );
+    `
+  },
+  {
+    version: 19,
+    name: 'drafts and step coaching',
+    // Release Assistant drafts (R5): text Claude writes on the step that first uses it, which the
+    // owner copies, edits, regenerates or tweaks. Release-wide kinds (the track description, the
+    // Spotify pitch) keep one set per release whichever step wrote them. Coaching is Claude's
+    // tailored Why and How for a step, written once when the step is first opened.
+    sql: `
+      CREATE TABLE drafts (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        release_id   INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+        step_id      TEXT NOT NULL,                 -- the playbook step it was written on
+        kind         TEXT NOT NULL,                 -- a playbook draft kind
+        option_index INTEGER NOT NULL DEFAULT 0,    -- 0 to 2 for kinds offered as 3 options
+        text         TEXT NOT NULL,
+        used         INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1)),
+        edited       INTEGER NOT NULL DEFAULT 0 CHECK (edited IN (0, 1)),
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+      );
+      CREATE INDEX drafts_release ON drafts (release_id, kind, step_id);
+      CREATE TABLE step_coaching (
+        release_id INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+        step_id    TEXT NOT NULL,
+        why        TEXT NOT NULL,
+        how        TEXT NOT NULL,
+        written_at TEXT NOT NULL,
+        PRIMARY KEY (release_id, step_id)
+      );
+    `
+  },
+  {
+    version: 21,
+    name: 'reminders',
+    // The reminder service (R10). One row of settings (times are the owner's local HH:MM), and a
+    // log of the notifications already shown, by key, so a restart never shows one twice.
+    sql: `
+      CREATE TABLE reminder_settings (
+        id           INTEGER PRIMARY KEY CHECK (id = 1),
+        morning_time TEXT NOT NULL,
+        quiet_from   TEXT NOT NULL,
+        quiet_to     TEXT NOT NULL
+      );
+      CREATE TABLE reminders_sent (
+        key     TEXT PRIMARY KEY,
+        sent_at TEXT NOT NULL
+      );
+    `
+  },
+  {
     version: 16,
     name: 'mix runs',
     // Each Analyze in the Mix & Master Assistant (M4): the Live Set it read and the helper's whole answer
